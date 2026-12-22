@@ -208,9 +208,6 @@ CONTAINS
          m%AllOuts( HbMbx ) = tmpHubMB(1)
          m%AllOuts( HbMby ) = tmpHubMB(2)
          m%AllOuts( HbMbz ) = tmpHubMB(3)
-      else
-         tmpHubFB = 0.0_ReKi ! initialize for integration later
-         tmpHubMB = 0.0_ReKi ! initialize for integration later
       end if
    
          ! nacelle buoyancy outputs
@@ -339,8 +336,14 @@ CONTAINS
       
 
          ! integrate force/moments over blades by performing mesh transfer to hub point:
-      force  = tmpHubFB
-      moment = tmpHubMB
+         ! (hub buoyant loads must be in global coordinates here, like the transferred blade loads)
+      if ( p%MHK /= MHK_None ) then
+         force  = m%HubFB
+         moment = m%HubMB
+      else
+         force  = 0.0_ReKi
+         moment = 0.0_ReKi
+      end if
       do k=1,p%NumBlades
          call Transfer_Line2_to_Point( y%BladeLoad(k), m%HubLoad, m%B_L_2_H_P(k), ErrStat2, ErrMsg2, u%BladeMotion(k), u%HubMotion )
          force  = force  + m%HubLoad%force( :,1)

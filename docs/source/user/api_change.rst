@@ -26,6 +26,8 @@ The Simplified-ElastoDyn shaft-acceleration outputs ``RotAcc`` and ``GenAcc`` (a
 
 Several AeroDisk output channels are corrected for every rotor, clockwise included: the disk-frame wind and structural-velocity channels (``ADVWindx/y/z``, ``ADSTVx/y/z``) were previously rotated with the transpose of the intended transformation, the inertial-frame force channels (``ADFxi``, ``ADFyi``, ``ADFzi``) likewise, and the inertial-frame moment channels (``ADMxi``, ``ADMyi``, ``ADMzi``) were computed from the force vector rather than the moment. Comparisons against AeroDisk outputs from earlier versions may differ on these channels.
 
+The AeroDyn integrated rotor load outputs (``RtAero*`` and their ``RtFld*`` aliases) are corrected for MHK turbines. The hub buoyant loads were added in the rotating hub frame instead of the global frame, which introduced a false oscillation at the rotor speed. The loads passed to the structural solver were already correct and do not change.
+
 ============================================= ======== ==================== ==========================================================================================================================================================================================================================================================================================================
 Added in OpenFAST `5.1.0`
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
