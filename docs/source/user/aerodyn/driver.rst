@@ -103,6 +103,8 @@ The inflow can be provided in two ways:
 
    U(Z) = \mathrm{HWindSpeed} \left( \frac{Z}{\mathrm{RefHt}} \right)^\mathrm{PLExp}
 
+`RefHt` is measured from the same origin as :math:`Z`. For MHK turbines, it is therefore the height above the seabed, not the elevation relative to MSL, and it must be greater than zero. For wind turbines, `RefHt` must be greater than zero when `PLExp` is nonzero.
+
 - advanced (`CompInflow=1`): the InflowWind module is used to compute the inflow, and all available options of InflowWind are then available. The user needs to provide the (relative or absolute) path of the InflowWind input file (`InflowFile`). This feature is limited to `AnalysisType=1`.
 
 An example of inputs is given below:

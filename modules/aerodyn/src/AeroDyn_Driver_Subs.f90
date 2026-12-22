@@ -1413,6 +1413,7 @@ subroutine ValidateInputs(dvr, errStat, errMsg)
    integer(intKi)                               :: errStat2          ! temporary Error status
    character(ErrMsgLen)                         :: ErrMsg2           ! temporary Error message
    character(*), parameter                      :: RoutineName = 'ValidateInputs'
+   logical    :: hasShear
    integer    :: iWT, iB
    type(WTData), pointer :: wt ! Alias to shorten notation
 
@@ -1437,6 +1438,17 @@ subroutine ValidateInputs(dvr, errStat, errMsg)
       if (Check( dvr%IW_InitInp%CompInflow/=0, 'CompInflow needs to be 0 when analysis type is '//trim(Num2LStr(dvr%analysisType)))) return
    endif
 
+   ! The basic inflow uses (Z/RefHt)**PLExp and, for MHK turbines, log(Z/RefHt) to compute the fluid acceleration.
+   ! Without shear, only the logarithm (MHK) is invalid when RefHt<=0.
+   if (dvr%IW_InitInp%CompInflow==0 .and. dvr%IW_InitInp%RefHt<=0.0_ReKi) then
+      if (Check( dvr%MHK/=MHK_None, 'RefHt must be greater than 0 for MHK turbines when CompInflow is 0. RefHt is measured upward from the seabed.')) return
+      if (dvr%analysisType==idAnalysisTimeD) then
+         hasShear = any(dvr%timeSeries(:,3)/=0.0_ReKi) ! PLExp is prescribed in the time series file
+      else
+         hasShear = dvr%IW_InitInp%PLExp/=0.0_ReKi
+      endif
+      if (Check( hasShear, 'RefHt must be greater than 0 when CompInflow is 0 and PLExp is not 0.')) return
+   endif
 
    do iWT=1,dvr%numTurbines
       wt => dvr%WT(iWT)
