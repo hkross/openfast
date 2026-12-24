@@ -273,7 +273,7 @@ Currently, a sector average correction is implemented, as a beta feature, to lim
 
 The feature will be documented at a later time and is still at an experimental stage.
 
-**SectAvg**  Use Sector Averaging (flag).
+**SectAvg**  Use Sector Averaging (flag) [used only when ``Wake_Mod=1``; otherwise it is ignored with a warning].
 The method uses sectors expanding forward and backward relative to the current azimuth of the blade (see ``SectAvgPsiBwd`` and ``SectAvgPsiFwd``). 
 The velocity is averaged within this sector by attributing different weighting at different points in the sector (see ``SectAvgWeighting``).
 

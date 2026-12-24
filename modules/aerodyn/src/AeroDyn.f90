@@ -1618,7 +1618,8 @@ subroutine SetParameters( InitInp, InputFileData, RotData, p, p_AD, ErrStat, Err
    p_AD%CompAeroMaps  = InitInp%CompAeroMaps
    p_AD%CompSeaSt     = InitInp%CompSeaSt
 
-   p_AD%SectAvg        = InputFileData%SectAvg
+   ! Sector averaging is part of the BEM model, and m%SectAvgInflow is only allocated for BEMT
+   p_AD%SectAvg        = InputFileData%SectAvg .and. InputFileData%Wake_Mod == WakeMod_BEMT
    p_AD%SA_Weighting   = InputFileData%SA_Weighting
    p_AD%SA_PsiBwd      = InputFileData%SA_PsiBwd*D2R
    p_AD%SA_PsiFwd      = InputFileData%SA_PsiFwd*D2R
@@ -4707,6 +4708,10 @@ SUBROUTINE ValidateInputData( InitInp, InputFileData, NumBl, calcCrvAngle, ErrSt
       if (Failed()) return
    end if !BEMT/DBEMT checks
    
+   if ( InputFileData%SectAvg .and. InputFileData%Wake_Mod /= WakeMod_BEMT ) then
+      call WrScr('[WARN] SectAvg is only used when Wake_Mod=1 (BEMT). Sector averaging will not be applied.')
+   end if
+
    
    if ( InputFileData%CavitCheck .and. InputFileData%UA_Init%UAMod >0) then
       call SetErrStat( ErrID_Fatal, 'Cannot use unsteady aerodynamics module with a cavitation check', ErrStat, ErrMsg, RoutineName )
