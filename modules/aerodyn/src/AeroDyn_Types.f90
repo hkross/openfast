@@ -69,6 +69,9 @@ IMPLICIT NONE
     INTEGER(IntKi), PUBLIC, PARAMETER  :: APM_BEM_NoSweepPitchTwist        = 1      ! Original AeroDyn model where momentum balance is done in the WithoutSweepPitchTwist system [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: APM_BEM_Polar                    = 2      ! Use staggered polar grid for momentum balance in each annulus [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: APM_LiftingLine                  = 3      ! Use the blade lifting line (i.e. the structural) orientation (currently for OLAF with VAWT) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RotorType_AxialFlow              = 1      ! Rotation axis roughly parallel to the inflow (e.g. HAWTs) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RotorType_CrossFlow              = 2      ! Rotation axis roughly perpendicular to the inflow, in any orientation (e.g. VAWTs) [-]
+    INTEGER(IntKi), PUBLIC, PARAMETER  :: RotorType_Other                  = 3      ! Other or unknown rotor geometry (e.g. kites or wings) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: AD_MaxBl_Out                     = 3      ! Maximum number of blades for information output (or linearization) [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: AD_u_HWindSpeed                  = -1      ! DatLoc number for HWindSpeed extended input [-]
     INTEGER(IntKi), PUBLIC, PARAMETER  :: AD_u_PLExp                       = -2      ! DatLoc number for PLExp extended input [-]
@@ -156,7 +159,8 @@ IMPLICIT NONE
     REAL(R8Ki) , DIMENSION(:,:,:), ALLOCATABLE  :: BladeRootOrientation      !< DCM reference orientation of blade roots (3x3 x NumBlades) [-]
     REAL(R8Ki) , DIMENSION(1:3)  :: NacellePosition = 0.0_R8Ki      !< X-Y-Z reference position of nacelle [m]
     REAL(R8Ki) , DIMENSION(1:3,1:3)  :: NacelleOrientation = 0.0_R8Ki      !< DCM reference orientation of nacelle [-]
-    INTEGER(IntKi)  :: AeroProjMod = 1      !< Flag to switch between different projection models [-]
+    INTEGER(IntKi)  :: AeroProjMod = -1      !< Flag to switch between different projection models (-1: AeroDyn selects) [-]
+    INTEGER(IntKi)  :: RotorType = -1      !< Rotor type (see RotorType_ parameters); must be set by the caller [-]
     REAL(ReKi)  :: RotSpeed = 0.0_ReKi      !< Rotor speed used when AeroDyn is computing aero maps [rad/s]
     LOGICAL  :: MirrorRotor = .FALSE.      !< Flag indicating the rotor rotation direction is mirrored (counter-clockwise viewed from upwind) [-]
   END TYPE RotInitInputType
@@ -461,6 +465,7 @@ IMPLICIT NONE
     REAL(ReKi)  :: WtrDpth = 0.0_ReKi      !< Water depth [m]
     REAL(ReKi)  :: MSL2SWL = 0.0_ReKi      !< Offset between still-water level and mean sea level [m]
     INTEGER(IntKi)  :: AeroProjMod = 1      !< Flag to switch between different projection models [-]
+    INTEGER(IntKi)  :: RotorType = -1      !< Rotor type (see RotorType_ parameters) [-]
     INTEGER(IntKi)  :: BEM_Mod = -1      !< Flag to switch between different BEM Model [-]
     REAL(ReKi)  :: RotDir = 1.0      !< Rotor rotation direction: +1 normal (CW viewed from upwind), -1 mirrored (CCW) [-]
     INTEGER(IntKi)  :: NumOuts = 0_IntKi      !< Number of parameters in the output list (number of outputs requested) [-]
@@ -1251,6 +1256,7 @@ subroutine AD_CopyRotInitInputType(SrcRotInitInputTypeData, DstRotInitInputTypeD
    DstRotInitInputTypeData%NacellePosition = SrcRotInitInputTypeData%NacellePosition
    DstRotInitInputTypeData%NacelleOrientation = SrcRotInitInputTypeData%NacelleOrientation
    DstRotInitInputTypeData%AeroProjMod = SrcRotInitInputTypeData%AeroProjMod
+   DstRotInitInputTypeData%RotorType = SrcRotInitInputTypeData%RotorType
    DstRotInitInputTypeData%RotSpeed = SrcRotInitInputTypeData%RotSpeed
    DstRotInitInputTypeData%MirrorRotor = SrcRotInitInputTypeData%MirrorRotor
 end subroutine
@@ -1284,6 +1290,7 @@ subroutine AD_PackRotInitInputType(RF, Indata)
    call RegPack(RF, InData%NacellePosition)
    call RegPack(RF, InData%NacelleOrientation)
    call RegPack(RF, InData%AeroProjMod)
+   call RegPack(RF, InData%RotorType)
    call RegPack(RF, InData%RotSpeed)
    call RegPack(RF, InData%MirrorRotor)
    if (RegCheckErr(RF, RoutineName)) return
@@ -1306,6 +1313,7 @@ subroutine AD_UnPackRotInitInputType(RF, OutData)
    call RegUnpack(RF, OutData%NacellePosition); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NacelleOrientation); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%AeroProjMod); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%RotorType); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%RotSpeed); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%MirrorRotor); if (RegCheckErr(RF, RoutineName)) return
 end subroutine
@@ -4242,6 +4250,7 @@ subroutine AD_CopyRotParameterType(SrcRotParameterTypeData, DstRotParameterTypeD
    DstRotParameterTypeData%WtrDpth = SrcRotParameterTypeData%WtrDpth
    DstRotParameterTypeData%MSL2SWL = SrcRotParameterTypeData%MSL2SWL
    DstRotParameterTypeData%AeroProjMod = SrcRotParameterTypeData%AeroProjMod
+   DstRotParameterTypeData%RotorType = SrcRotParameterTypeData%RotorType
    DstRotParameterTypeData%BEM_Mod = SrcRotParameterTypeData%BEM_Mod
    DstRotParameterTypeData%RotDir = SrcRotParameterTypeData%RotDir
    DstRotParameterTypeData%NumOuts = SrcRotParameterTypeData%NumOuts
@@ -4493,6 +4502,7 @@ subroutine AD_PackRotParameterType(RF, Indata)
    call RegPack(RF, InData%WtrDpth)
    call RegPack(RF, InData%MSL2SWL)
    call RegPack(RF, InData%AeroProjMod)
+   call RegPack(RF, InData%RotorType)
    call RegPack(RF, InData%BEM_Mod)
    call RegPack(RF, InData%RotDir)
    call RegPack(RF, InData%NumOuts)
@@ -4602,6 +4612,7 @@ subroutine AD_UnPackRotParameterType(RF, OutData)
    call RegUnpack(RF, OutData%WtrDpth); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%MSL2SWL); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%AeroProjMod); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%RotorType); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%BEM_Mod); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%RotDir); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%NumOuts); if (RegCheckErr(RF, RoutineName)) return

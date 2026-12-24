@@ -65,6 +65,10 @@ param    ^              -  IntKi    TFinIndMod_rotavg       -  1  -  "rotor aver
 param    ^              -  IntKi    APM_BEM_NoSweepPitchTwist - 1 -  "Original AeroDyn model where momentum balance is done in the WithoutSweepPitchTwist system"  -
 param    ^              -  IntKi    APM_BEM_Polar             - 2 -  "Use staggered polar grid for momentum balance in each annulus"                               -
 param    ^              -  IntKi    APM_LiftingLine           - 3 -  "Use the blade lifting line (i.e. the structural) orientation (currently for OLAF with VAWT)" -
+# RotorType
+param    ^              -  IntKi    RotorType_AxialFlow       - 1 -  "Rotation axis roughly parallel to the inflow (e.g. HAWTs)"                                   -
+param    ^              -  IntKi    RotorType_CrossFlow       - 2 -  "Rotation axis roughly perpendicular to the inflow, in any orientation (e.g. VAWTs)"          -
+param    ^              -  IntKi    RotorType_Other           - 3 -  "Other or unknown rotor geometry (e.g. kites or wings)"                                       -
 # if more than AD_MaxBl_Out blades are used in the simulation, not all channels will have output information for the "extra" blades.
 # Also, the AD input file will require more lines for the additional blades.
 param    ^              -  IntKi    AD_MaxBl_Out            -  3  -  "Maximum number of blades for information output (or linearization)" -
@@ -138,7 +142,8 @@ typedef	^	RotInitInputType	ReKi	BladeRootPosition	{:}{:}	-	-	"X-Y-Z reference po
 typedef	^	RotInitInputType	R8Ki	BladeRootOrientation	{:}{:}{:}	-	-	"DCM reference orientation of blade roots (3x3 x NumBlades)"	-
 typedef	^	RotInitInputType	R8Ki	NacellePosition	{3}	-	-	"X-Y-Z reference position of nacelle"	m
 typedef	^	RotInitInputType	R8Ki	NacelleOrientation	{3}{3}	-	-	"DCM reference orientation of nacelle"	-
-typedef	^	RotInitInputType	IntKi	AeroProjMod   	-	1	-	"Flag to switch between different projection models"	-
+typedef	^	RotInitInputType	IntKi	AeroProjMod   	-	-1	-	"Flag to switch between different projection models (-1: AeroDyn selects)"	-
+typedef	^	RotInitInputType	IntKi	RotorType	-	-1	-	"Rotor type (see RotorType_ parameters); must be set by the caller"	-
 typedef	^	RotInitInputType	ReKi	RotSpeed	-	-	0	"Rotor speed used when AeroDyn is computing aero maps"	"rad/s"
 typedef	^	RotInitInputType	Logical	MirrorRotor	-	.FALSE.	-	"Flag indicating the rotor rotation direction is mirrored (counter-clockwise viewed from upwind)"	-
 
@@ -411,6 +416,7 @@ typedef ^   RotParameterType    ReKi    Pvap      -   -   -  "Vapour pressure" P
 typedef ^   RotParameterType    ReKi    WtrDpth -  -   -     "Water depth" m
 typedef ^   RotParameterType    ReKi    MSL2SWL -  -   -     "Offset between still-water level and mean sea level" m
 typedef	^	RotParameterType	IntKi	AeroProjMod   	-	1	-	"Flag to switch between different projection models"	-
+typedef	^	RotParameterType	IntKi	RotorType	-	-1	-	"Rotor type (see RotorType_ parameters)"	-
 typedef	^	RotParameterType	IntKi	BEM_Mod   	-      -1	-	"Flag to switch between different BEM Model"	-
 typedef	^	RotParameterType	ReKi	RotDir   	-	1.0	-	"Rotor rotation direction: +1 normal (CW viewed from upwind), -1 mirrored (CCW)"	-
 # parameters for output
