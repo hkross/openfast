@@ -334,7 +334,7 @@ subroutine WaveTank_Init(  &
    enddo
 
    ! Setup the rotor
-   call ADI_C_SetupRotor(1_c_int, 1_c_int,      & ! iWT  -- turbine number, IsHAWT=True
+   call ADI_C_SetupRotor(1_c_int, 1_c_int,      & ! iWT  -- turbine number, RotorType=1 (axial-flow)
       StructTmp%PtfmPosAng_c(1:3),              & ! Only x,y,z location, no orientation
       StructTmp%HubPos_c, StructTmp%HubDCM_c,   & ! HubPos, Hub orientation DCM,
       StructTmp%NacPos_c, StructTmp%NacDCM_c,   & ! NacPos, Nac orientation DCM,

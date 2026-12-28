@@ -120,8 +120,8 @@ typedef   ^                         ^            logical                 basicHA
 typedef   ^                         ^            logical                 MirrorRotor      -   .FALSE.  -   "Flag indicating the rotor rotation direction is mirrored (counter-clockwise viewed from upwind)" -
 typedef   ^                         ^            logical                 hasTower         -      -     -   "" -
 typedef   ^                         ^            IntKi                   projMod          -      -     -   "If true simply input HubRad/Pitch/Overhang/Cone, otherwise all turbine inputs" -
+typedef   ^                         ^            IntKi                   RotorType        -      -1    -   "Rotor type {1: axial-flow, 2: cross-flow, 3: other}" -
 typedef   ^                         ^            IntKi                   BEM_Mod          -      -     -   "Switch for different BEM implementations" -
-typedef   ^                         ^            logical                 HAWTprojection   -      -     -   "" -
 typedef   ^                         ^            IntKi                   motionType       -      -     -   "" -
 typedef   ^                         ^            ReKi                    motion           ::     -     -   "" "-"
 typedef   ^                         ^            IntKi                   iMotion          -      -     -   "Stored index to optimize time interpolation" -

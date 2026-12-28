@@ -549,18 +549,8 @@ subroutine Init_ADI_ForDriver(iCase, ADI, dvr, FED, dt, needInitIW, errStat, err
          InitInp%AD%rotors(iWT)%numBlades = wt%numBlades
          call AllocAry(InitInp%AD%rotors(iWT)%BladeRootPosition, 3, wt%numBlades, 'BladeRootPosition', errStat2, errMsg2 ); if (Failed()) return
          call AllocAry(InitInp%AD%rotors(iWT)%BladeRootOrientation, 3, 3, wt%numBlades, 'BladeRootOrientation', errStat2, errMsg2 ); if (Failed()) return
-         if (wt%projMod==-1)then
-            !call WrScr('>>> Using HAWTprojection to determine projMod')
-            if (wt%HAWTprojection) then
-               !InitInp%AD%rotors(iWT)%AeroProjMod = APM_BEM_NoSweepPitchTwist ! default, with WithoutSweepPitchTwist
-               InitInp%AD%rotors(iWT)%AeroProjMod = -1 ! We let the code decide based on BEM_Mod
-            else
-               InitInp%AD%rotors(iWT)%AeroProjMod = APM_LiftingLine
-            endif
-         else
-            InitInp%AD%rotors(iWT)%AeroProjMod = wt%projMod
-         endif
-         call WrScr('   Driver:  projMod: '//trim(num2lstr(InitInp%AD%rotors(iWT)%AeroProjMod)))
+         InitInp%AD%rotors(iWT)%RotorType   = wt%RotorType
+         InitInp%AD%rotors(iWT)%AeroProjMod = wt%projMod  ! -1 unless ProjMod is given as an override
          InitInp%AD%rotors(iWT)%MirrorRotor = wt%MirrorRotor
          InitInp%AD%rotors(iWT)%HubPosition    = y_ED%HubPtMotion%Position(:,1)
          InitInp%AD%rotors(iWT)%HubOrientation = y_ED%HubPtMotion%RefOrientation(:,:,1)
@@ -1083,6 +1073,14 @@ subroutine Dvr_ReadInputFile(fileName, dvr, errStat, errMsg )
       endif
       call ParseVar(FileInfo_In, CurLine, 'BasicHAWTFormat'//sWT    , wt%basicHAWTFormat       , errStat2, errMsg2, unEc); if(Failed()) return
       call ParseVar(FileInfo_In, CurLine, 'MirrorRotor'//sWT        , wt%MirrorRotor           , errStat2, errMsg2, unEc); if(Failed()) return
+      call ParseVar(FileInfo_In, CurLine, 'RotorType'//sWT          , wt%RotorType             , errStat2, errMsg2, unEc)
+      if (errStat2 >= AbortErrLev) then
+         errMsg2 = 'RotorType'//trim(sWT)//' {1: axial-flow, 2: cross-flow, 3: other} is required directly after MirrorRotor'//trim(sWT)// &
+                   '. It replaces HAWTprojection'//trim(sWT)//'. '//trim(errMsg2)
+      end if
+      if(Failed()) return
+      if (Check( wt%basicHAWTFormat .and. wt%RotorType /= RotorType_AxialFlow, &
+                 'BasicHAWTFormat'//trim(sWT)//' can only describe an axial-flow turbine, so RotorType'//trim(sWT)//' must be 1.')) return
 
       ! Basic init
       wt%hub%azimuth  = myNan
@@ -1110,7 +1108,6 @@ subroutine Dvr_ReadInputFile(fileName, dvr, errStat, errMsg )
          ! twr/nac/hub
          wt%orientationInit(1:3) = 0.0_ReKi
          wt%hasTower          = .True.
-         wt%HAWTprojection    = .True.
          wt%twr%origin_t      = 0.0_ReKi ! Exactly at the base
          wt%nac%origin_t      = (/ 0.0_ReKi                , 0.0_ReKi, hubHt - twr2Shft + overhang * sin(shftTilt)       /)
          wt%hub%origin_n      = (/ overhang * cos(shftTilt), 0.0_ReKi, -overhang * sin(shftTilt) + twr2shft /)              ! IDEM
@@ -1140,7 +1137,6 @@ subroutine Dvr_ReadInputFile(fileName, dvr, errStat, errMsg )
          end if
          call ParseAry(FileInfo_In, CurLine, 'baseOrientationInit'//sWT, wt%orientationInit, 3    , errStat2, errMsg2, unEc); if(Failed()) return
          call ParseVar(FileInfo_In, CurLine, 'hasTower'//sWT           , wt%hasTower              , errStat2, errMsg2, unEc); if(Failed()) return
-         call ParseVar(FileInfo_In, CurLine, 'HAWTprojection'//sWT     , wt%HAWTprojection        , errStat2, errMsg2, unEc); if(Failed()) return
          call ParseAry(FileInfo_In, CurLine, 'twrOrigin_t'//sWT        , wt%twr%origin_t, 3       , errStat2, errMsg2, unEc); if(Failed()) return
          call ParseAry(FileInfo_In, CurLine, 'nacOrigin_t'//sWT        , wt%nac%origin_t, 3       , errStat2, errMsg2, unEc); if(Failed()) return
          call ParseAry(FileInfo_In, CurLine, 'hubOrigin_n'//sWT        , wt%hub%origin_n, 3       , errStat2, errMsg2, unEc); if(Failed()) return

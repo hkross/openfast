@@ -179,6 +179,20 @@ the first (x) and third (z) Euler angles of `BldOrientation_h`, leaving the
 second (y) angle alone. See :numref:`glue-code-mirror-rotor` for what the flag
 does and what it does not mirror.
 
+`MirrorRotor` is followed by `RotorType`, which is required and is also read for
+both formats:
+
+- ``1`` (axial-flow): the rotation axis is roughly parallel to the inflow, e.g. horizontal-axis wind turbines and axial-flow tidal turbines.
+- ``2`` (cross-flow): the rotation axis is roughly perpendicular to the inflow, in any orientation, e.g. vertical-axis wind turbines.
+- ``3`` (other): other or unknown geometry, e.g. kites and wings.
+
+AeroDyn selects the aerodynamic projection from `RotorType`: axial-flow rotors
+follow ``BEM_Mod``, and cross-flow and other rotors use the blade lifting line.
+The basic format can only describe an axial-flow turbine, so it requires
+``RotorType=1``. If any rotor is cross-flow or other, ``Wake_Mod`` must be 0 or 3,
+``Skew_Mod`` cannot be -1, and ``DBEMT_Mod`` is ignored with a warning.
+Mirroring is not supported for cross-flow or other rotors.
+
 Two turbine input formats are supported:
 
 - basic (`BasicHAWTFormat=True`): Basic horizontal axis wind turbine (HAWT) format.
@@ -198,6 +212,7 @@ Two turbine input formats are supported:
     ----- Turbine(1) Geometry -------------------------------------------------------
             True    BasicHAWTFormat(1) - Flag to switch between basic or generic input format {True: basic HAWT inputs BaseOriginInit to Twr2Shft, False: Base/Twr/Nac/Hub/Bld geometry and motion must follow}
            False    MirrorRotor(1)  - Flag indicating the rotor rotation direction is mirrored (counter-clockwise viewed from upwind)
+           1        RotorType(1)    - Rotor type (switch) {1: axial-flow, 2: cross-flow, 3: other}
            0,0,0    BaseOriginInit(1) - Coordinates of turbine base in global coordinates (m)
                3    NumBlades(1)    - Number of blades (-)
               3.    HubRad(1)       - Hub radius (m)
@@ -213,7 +228,6 @@ Two turbine input formats are supported:
   The position (`BaseOriginInit`) and orientation (`BaseOrientationInit`) of the turbine base frame are defined with respect to the global frame. The vertical component of `BaseOriginInit` is defined relative to the seabed for fixed MHK turbines and relative to the MSL for floating MHK turbines. Orientations are given using the values of three successive rotations (x-y-z Euler angle sequence). If the base undergoes a motion, the orientation of the base frame will consist of the time-varying rotations followed by these initial rotations.
 
   A flag indicating whether the turbine has a tower is given on the next line (`HasTower`). This flag currently affects the VTK outputs and does not have an impact on AeroDyn yet. The user still has to provide tower input data in AeroDyn for each turbine (see :numref:`ad_inputs_multirot`).
-  The next line indicates which projection AeroDyn is to use in its calculation. It is recommended to use `HAWTprojection=True` for HAWT, which is the default projection used in AeroDyn (projects on the coned-pitched axis). For other rotor concepts, set `HAWTprojection=False`.
   The following lines indicate the position and orientations of the tower, nacelle and hub. 
 
   The tower and the nacelle are defined with respect to the turbine base (t) origin and frame.
@@ -236,10 +250,10 @@ Two turbine input formats are supported:
     ----- Turbine(1) Geometry -------------------------------------------------------
          False      BasicHAWTFormat(1) - Flag to switch between basic or generic input format {True: basic HAWT inputs BaseOriginInit to Twr2Shft, False: Base/Twr/Nac/Hub/Bld geometry and motion must follow}
     False           MirrorRotor(1)         - Flag indicating the rotor rotation direction is mirrored (counter-clockwise viewed from upwind)
+    1               RotorType(1)           - Rotor type (switch) {1: axial-flow, 2: cross-flow, 3: other}
     0,0,0           BaseOriginInit(1)      - x,y,z coordinates of turbine base origin (m)
     0,0,0           BaseOrientationInit(1) - successive rotations (theta_x, theta_y, theta_z) defining initial orientation of the base frame from the global frame (e.g. roll, tilt, yaw) (deg)
     True            HasTower(1)            - True if turbine has a tower (flag)
-    True            HAWTprojection(1)      - True if turbine is a horizontal axis turbine (for AeroDyn projections) (flag)
     0,0,0           TwrOrigin_t(1)         - Coordinate of tower base in base coordinates [used only when HasTower is True] (m)
     0,0,137         NacOrigin_t(1)         - x,y,z coordinates of nacelle origin (and tower top) from base, in base coordinates (m)
     -6.96,0.,3.82   HubOrigin_n(1)         - x,y,z coordinates of hub origin from nacelle origin, in nacelle coordinates (m)
@@ -514,6 +528,7 @@ An example of an AeroDyn driver for a basic inflow, basic HAWT, and combined cas
     ----- Turbine(1) Geometry ---------------------------------------------------------------
             True    BasicHAWTFormat(1) - Flag to switch between basic or generic input format {True: basic HAWT inputs BaseOriginInit to Twr2Shft, False: Base/Twr/Nac/Hub/Bld geometry and motion must follow}
            False    MirrorRotor(1)  - Flag indicating the rotor rotation direction is mirrored (counter-clockwise viewed from upwind)
+           1        RotorType(1)    - Rotor type (switch) {1: axial-flow, 2: cross-flow, 3: other}
            0,0,0    BaseOriginInit(1) - Coordinate of tower base in base coordinates (m)
                3    NumBlades(1)    - Number of blades (-)
               3.    HubRad(1)       - Hub radius (m)

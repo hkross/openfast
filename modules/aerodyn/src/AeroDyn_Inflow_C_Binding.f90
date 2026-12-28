@@ -498,7 +498,7 @@ SUBROUTINE ADI_C_Init( ADinputFilePassed, ADinputFileString_C, ADinputFileString
    character(ErrMsgLen)                                           :: ErrMsg_F2         !< temporary error message from a call
    integer(IntKi)                                                 :: i,j,k             !< generic index variables
    integer(IntKi)                                                 :: iWT               !< current turbine number (iterate through during setup for ADI_Init call)
-   integer(IntKi)                                                 :: AeroProjMod       !< for checking that all turbines use the same AeroProjMod
+   integer(IntKi)                                                 :: RotorType         !< for checking that all turbines use the same RotorType
    character(*), parameter                                        :: RoutineName = 'ADI_C_Init'  !< for error handling
 
    ! Initialize error handling
@@ -542,12 +542,12 @@ SUBROUTINE ADI_C_Init( ADinputFilePassed, ADinputFileString_C, ADinputFileString
    if (Failed()) return
 
 
-   ! Check that all turbines are using the same AeroProjMod (mixing projection modes is not currently supported)
-   AeroProjMod = InitInp%AD%rotors(1)%AeroProjMod
+   ! Check that all turbines have the same RotorType (mixing rotor types is not currently supported)
+   RotorType = InitInp%AD%rotors(1)%RotorType
    do iWT = 2,Sim%NumTurbines
-      if(AeroProjMod /= InitInp%AD%rotors(iWT)%AeroProjMod) then
+      if(RotorType /= InitInp%AD%rotors(iWT)%RotorType) then
          ErrStat_F2 = ErrID_Fatal
-         ErrMsg_F2  = "Different AeroProjMod values for each turbine (set from TurbineIsHAWT flag).  Check that all turbines are of the same type (HAWT or not)."
+         ErrMsg_F2  = "Different RotorType values for each turbine.  Check that all turbines have the same RotorType."
          if (Failed()) return
       endif
    enddo
@@ -1609,7 +1609,7 @@ END SUBROUTINE ADI_C_End
 !--------------------------------------------- AeroDyn SetupRotor ----------------------------------------------
 !===============================================================================================================
 !> Setup the initial rotor root positions etc before initializing
-subroutine ADI_C_SetupRotor(iWT_c, TurbineIsHAWT_c, TurbOrigin_C,    &
+subroutine ADI_C_SetupRotor(iWT_c, RotorType_c, TurbOrigin_C,        &
                HubPos_C, HubOri_C,                                   &
                NacPos_C, NacOri_C,                                   &
                NumBlades_C, BldRootPos_C, BldRootOri_C,              &
@@ -1621,7 +1621,7 @@ subroutine ADI_C_SetupRotor(iWT_c, TurbineIsHAWT_c, TurbOrigin_C,    &
 !GCC$ ATTRIBUTES DLLEXPORT :: ADI_C_SetupRotor
 #endif
    integer(c_int),            intent(in   ) :: iWT_c     !< Wind turbine / rotor number
-   integer(c_int),            intent(in   ) :: TurbineIsHAWT_c                         !< true for HAWT, false for VAWT
+   integer(c_int),            intent(in   ) :: RotorType_c                             !< Rotor type: 1 axial-flow, 2 cross-flow, 3 other
    real(c_float),             intent(in   ) :: TurbOrigin_C(3)                         !< turbine origin (tower base). Gets added to all meshes to shift turbine position.
    ! Initial hub and blade root positions/orientations
    real(c_float),             intent(in   )  :: HubPos_C( 3 )                          !< Hub position
@@ -1642,7 +1642,6 @@ subroutine ADI_C_SetupRotor(iWT_c, TurbineIsHAWT_c, TurbOrigin_C,    &
    ! Local variables
    integer(IntKi)                                                 :: iWT               !< current turbine
    integer(IntKi)                                                 :: iBlade            !< current blade
-   logical                                                        :: TurbineIsHAWT     !< true for HAWT, false for VAWT
    integer(IntKi)                                                 :: ErrStat_F           !< aggregated error messagNumBlades_ee
    character(ErrMsgLen)                                           :: ErrMsg_F            !< aggregated error message
    integer(IntKi)                                                 :: ErrStat_F2          !< temporary error status  from a call
@@ -1662,22 +1661,19 @@ subroutine ADI_C_SetupRotor(iWT_c, TurbineIsHAWT_c, TurbOrigin_C,    &
 
    ! turbine geometry
    iWT = int(iWT_c, IntKi)
+
+   if (.not. any(int(RotorType_c, IntKi) == (/RotorType_AxialFlow, RotorType_CrossFlow, RotorType_Other/))) then
+      ErrStat_F2 = ErrID_Fatal
+      ErrMsg_F2  = "RotorType must be 1 (axial-flow), 2 (cross-flow), or 3 (other). Received "//trim(Num2LStr(int(RotorType_c, IntKi)))//"."
+      if (Failed()) return
+   endif
+
    Sim%WT(iWT)%NumBlades         = int(NumBlades_C,   IntKi)
    Sim%WT(iWT)%OriginInit(1:3)   = real(TurbOrigin_C(1:3), ReKi)
 
-   ! Aero calculation method -- AeroProjMod
-   !     APM_BEM_NoSweepPitchTwist - 1 -  "Original AeroDyn model where momentum balance is done in the WithoutSweepPitchTwist system"
-   !     APM_BEM_Polar             - 2 -  "Use staggered polar grid for momentum balance in each annulus"
-   !     APM_LiftingLine           - 3 -  "Use the blade lifting line (i.e. the structural) orientation (currently for OLAF with VAWT)"
-   ! For now we will set (this may need to be changed later):
-   !     HAWT --> AeroProjMod = 1
-   !     VAWT --> AeroProjMod = 3
-   TurbineIsHAWT = TurbineIsHAWT_c==1_c_int
-   if (TurbineIsHAWT) then
-      InitInp%AD%rotors(iWT)%AeroProjMod = 1
-   else
-      InitInp%AD%rotors(iWT)%AeroProjMod = 3
-   endif
+   ! AeroDyn selects AeroProjMod from the rotor type
+   InitInp%AD%rotors(iWT)%RotorType   = int(RotorType_c, IntKi)
+   InitInp%AD%rotors(iWT)%AeroProjMod = -1
 
 
    call AllocAry(InitInp%AD%rotors(iWT)%BladeRootPosition,       3, Sim%WT(iWT)%NumBlades, 'BldRootPos', ErrStat_F2, ErrMsg_F2 ); if (Failed()) return

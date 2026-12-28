@@ -1938,6 +1938,18 @@ SUBROUTINE AD_PrintSum( InputFileData, p, p_AD, u, y, NumBlades, BladeInputFileD
    end select   
    WRITE (UnSu,Ec_IntFrmt) p_AD%Wake_Mod, 'WakeMod', 'Type of wake/induction model: '//TRIM(Msg)
    
+   select case (p%RotorType)
+      case (RotorType_AxialFlow)
+         Msg = 'axial-flow'
+      case (RotorType_CrossFlow)
+         Msg = 'cross-flow'
+      case (RotorType_Other)
+         Msg = 'other'
+      case default
+         Msg = 'unknown'
+   end select
+   WRITE (UnSu,Ec_IntFrmt) p%RotorType, 'RotorType', 'Rotor type: '//TRIM(Msg)
+
    ! TwrPotent
    select case (p%TwrPotent)
       case (TwrPotent_baseline)

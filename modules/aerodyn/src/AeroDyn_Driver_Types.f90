@@ -149,8 +149,8 @@ IMPLICIT NONE
     LOGICAL  :: MirrorRotor = .FALSE.      !< Flag indicating the rotor rotation direction is mirrored (counter-clockwise viewed from upwind) [-]
     LOGICAL  :: hasTower = .false.      !<  [-]
     INTEGER(IntKi)  :: projMod = 0_IntKi      !< If true simply input HubRad/Pitch/Overhang/Cone, otherwise all turbine inputs [-]
+    INTEGER(IntKi)  :: RotorType = -1      !< Rotor type {1: axial-flow, 2: cross-flow, 3: other} [-]
     INTEGER(IntKi)  :: BEM_Mod = 0_IntKi      !< Switch for different BEM implementations [-]
-    LOGICAL  :: HAWTprojection = .false.      !<  [-]
     INTEGER(IntKi)  :: motionType = 0_IntKi      !<  [-]
     REAL(ReKi) , DIMENSION(:,:), ALLOCATABLE  :: motion      !<  [-]
     INTEGER(IntKi)  :: iMotion = 0_IntKi      !< Stored index to optimize time interpolation [-]
@@ -915,8 +915,8 @@ subroutine AD_Dvr_CopyWTData(SrcWTDataData, DstWTDataData, CtrlCode, ErrStat, Er
    DstWTDataData%MirrorRotor = SrcWTDataData%MirrorRotor
    DstWTDataData%hasTower = SrcWTDataData%hasTower
    DstWTDataData%projMod = SrcWTDataData%projMod
+   DstWTDataData%RotorType = SrcWTDataData%RotorType
    DstWTDataData%BEM_Mod = SrcWTDataData%BEM_Mod
-   DstWTDataData%HAWTprojection = SrcWTDataData%HAWTprojection
    DstWTDataData%motionType = SrcWTDataData%motionType
    if (allocated(SrcWTDataData%motion)) then
       LB(1:2) = lbound(SrcWTDataData%motion)
@@ -1051,8 +1051,8 @@ subroutine AD_Dvr_PackWTData(RF, Indata)
    call RegPack(RF, InData%MirrorRotor)
    call RegPack(RF, InData%hasTower)
    call RegPack(RF, InData%projMod)
+   call RegPack(RF, InData%RotorType)
    call RegPack(RF, InData%BEM_Mod)
-   call RegPack(RF, InData%HAWTprojection)
    call RegPack(RF, InData%motionType)
    call RegPackAlloc(RF, InData%motion)
    call RegPack(RF, InData%iMotion)
@@ -1113,8 +1113,8 @@ subroutine AD_Dvr_UnPackWTData(RF, OutData)
    call RegUnpack(RF, OutData%MirrorRotor); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%hasTower); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%projMod); if (RegCheckErr(RF, RoutineName)) return
+   call RegUnpack(RF, OutData%RotorType); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%BEM_Mod); if (RegCheckErr(RF, RoutineName)) return
-   call RegUnpack(RF, OutData%HAWTprojection); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%motionType); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpackAlloc(RF, OutData%motion); if (RegCheckErr(RF, RoutineName)) return
    call RegUnpack(RF, OutData%iMotion); if (RegCheckErr(RF, RoutineName)) return

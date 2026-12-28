@@ -175,6 +175,9 @@ through.
      - ``CompAero = 3``
    * - AeroAcoustics
      - ``CompAA = True`` in the AeroDyn input file
+   * - Cross-flow and other rotors
+     - AeroDyn driver ``RotorType`` 2 or 3, or ``RotorType`` 2 or 3 passed to
+       the AeroDyn-InflowWind C binding
 
 FAST.Farm is supported: a farm may mix clockwise and mirrored turbines, and a
 mirrored turbine's wake swirl reverses.  The restriction that only one rotor

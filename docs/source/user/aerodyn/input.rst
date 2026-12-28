@@ -95,6 +95,9 @@ When ``Wake_Mod`` is set to 3, the free vortex wake model is used, also referred
     Link to old inputs: The previous input `WakeMod` is removed, `WakeMod=2` used to mean DBEMT, but this now controlled using `DBEMT_Mod`. 
     `Wake_Mod=2` is a placeholder for future induction calculation method. 
 
+The calling code sets a rotor type for each rotor: axial-flow, cross-flow, or other (the AeroDyn driver reads it as ``RotorType``; OpenFAST always uses axial-flow).
+If any rotor is cross-flow or other, ``Wake_Mod`` must be 0 or 3, ``Skew_Mod`` cannot be -1, and ``DBEMT_Mod`` is ignored with a warning.
+
 
 **~~AFAeroMod~~**
 This input has been removed. See ``UA_Mod`` below.

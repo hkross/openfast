@@ -788,6 +788,7 @@ SUBROUTINE FAST_InitializeAll( t_initial, m_Glue, p_FAST, y_FAST, m_FAST, ED, SE
 
          ! Note: not passing tail fin position and orientation at init
          Init%InData_AD%rotors(iRot)%AeroProjMod  = -1  ! -1 means AeroDyn will decide based on BEM_Mod
+         Init%InData_AD%rotors(iRot)%RotorType    = RotorType_AxialFlow  ! ElastoDyn, BeamDyn, and SED only model axial-flow rotors
 
       end do
 

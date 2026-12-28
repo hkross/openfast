@@ -43,6 +43,7 @@ module AeroDyn
    ! ..... Public Subroutines ...................................................................................................
 
    public :: AD_Init                           ! Initialization routine
+   public :: ResolveAeroProjMod                ! Selects the aerodynamic projection method (public for unit testing)
    public :: AD_ReInit                         ! Routine to reinitialize driver (re-initializes the states)
    public :: AD_End                            ! Ending routine (includes clean up)
    public :: AD_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
@@ -342,6 +343,12 @@ subroutine AD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
       NumBlades(iR)          = InitInp%rotors(iR)%NumBlades
       p%rotors(iR)%NumBlades = InitInp%rotors(iR)%NumBlades
       AeroProjMod(iR)        = InitInp%rotors(iR)%AeroProjMod ! NOTE: we allow this to be overwritten
+      p%rotors(iR)%RotorType = InitInp%rotors(iR)%RotorType
+      if (.not. any(p%rotors(iR)%RotorType == (/RotorType_AxialFlow, RotorType_CrossFlow, RotorType_Other/))) then
+         call Fatal('The calling code must set RotorType to 1 (axial-flow), 2 (cross-flow), or 3 (other) for each rotor. '// &
+                    'RotorType for rotor '//trim(num2lstr(iR))//' is '//trim(num2lstr(p%rotors(iR)%RotorType))//'.')
+         return
+      end if
       if (nRotors > 1) then
          p%rotors(iR)%RootName  = TRIM(InitInp%RootName)//'.AD.R'//trim(num2lstr(iR))
       else
@@ -373,19 +380,18 @@ subroutine AD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
 
    ! --- "Automatic handling of AeroProjMod
    do iR = 1, nRotors
+      if (AeroProjMod(iR) == -1 .and. p%rotors(iR)%RotorType == RotorType_AxialFlow .and. InputFileData%Wake_Mod /= WakeMod_BEMT) then
+         ! For BEMT, we don't throw a warning
+         call WrScr('[INFO] Using the input file input `BEM_Mod` to match BEM coordinate system outputs')
+      endif
+      AeroProjMod(iR) = ResolveAeroProjMod(p%rotors(iR)%RotorType, InputFileData%BEM_Mod, AeroProjMod(iR))
       if (AeroProjMod(iR) == -1) then
-         if (InputFileData%Wake_Mod /= WakeMod_BEMT) then
-            ! For BEMT, we don't throw a warning
-            call WrScr('[INFO] Using the input file input `BEM_Mod` to match BEM coordinate system outputs')
-         endif
-         select case (InputFileData%BEM_Mod)
-         case (BEMMod_2D); AeroProjMod(ir) = APM_BEM_NoSweepPitchTwist
-         case (BEMMod_3D); AeroProjMod(ir) = APM_BEM_Polar
-         case default;     call Fatal('Input `BEM_Mod` not supported: '//trim(num2lstr(InputFileData%BEM_Mod))); return
-         end select
-
+         call Fatal('Input `BEM_Mod` not supported: '//trim(num2lstr(InputFileData%BEM_Mod))); return
       endif
    enddo
+
+   call CheckRotorTypeInputs(InitInp, p, AeroProjMod, InputFileData, ErrStat2, ErrMsg2)
+      if (Failed()) return;
 
 
    call AllocAry( calcCrvAngle, sum(NumBlades), 'calcCrvAngle', ErrStat2, ErrMsg2)
@@ -464,7 +470,7 @@ subroutine AD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
          end if
          if (ErrStat >= AbortErrLev) return
       end if
-      call WrScr('   AeroDyn: projMod: '//trim(num2lstr(p%rotors(iR)%AeroProjMod)))
+      call WrScr('   AeroDyn: RotorType: '//trim(num2lstr(p%rotors(iR)%RotorType))//', projMod: '//trim(num2lstr(p%rotors(iR)%AeroProjMod)))
       call SetParameters( InitInp, InputFileData, InputFileData%rotors(iR), p%rotors(iR), p, ErrStat2, ErrMsg2 )
       if (Failed()) return;
    enddo
@@ -717,6 +723,68 @@ contains
    end subroutine Cleanup
 
 end subroutine AD_Init
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Returns the aerodynamic projection method (APM) for a rotor. An input value of -1 means AeroDyn selects it: from BEM_Mod
+!! for axial-flow rotors, and the lifting line otherwise. Returns -1 if BEM_Mod is not supported.
+pure integer(IntKi) function ResolveAeroProjMod(RotorType, BEM_Mod, AeroProjModIn) result(AeroProjMod)
+   integer(IntKi), intent(in   ) :: RotorType       !< Rotor type (RotorType_ parameters)
+   integer(IntKi), intent(in   ) :: BEM_Mod         !< BEM model from the AeroDyn input file
+   integer(IntKi), intent(in   ) :: AeroProjModIn   !< AeroProjMod requested by the caller
+
+   AeroProjMod = AeroProjModIn
+   if (AeroProjModIn /= -1) return
+
+   if (RotorType /= RotorType_AxialFlow) then
+      AeroProjMod = APM_LiftingLine
+   else if (BEM_Mod == BEMMod_2D) then
+      AeroProjMod = APM_BEM_NoSweepPitchTwist
+   else if (BEM_Mod == BEMMod_3D) then
+      AeroProjMod = APM_BEM_Polar
+   end if
+end function ResolveAeroProjMod
+!----------------------------------------------------------------------------------------------------------------------------------
+!> BEM theory and the axial-flow projections do not apply to cross-flow or other rotors. Wake_Mod, Skew_Mod, and DBEMT_Mod
+!! are shared by all rotors, so those checks apply if any rotor is not axial-flow. DBEMT is turned off because it has no
+!! effect without BEM.
+subroutine CheckRotorTypeInputs(InitInp, p, AeroProjMod, InputFileData, ErrStat, ErrMsg)
+   type(AD_InitInputType),       intent(in   ) :: InitInp         !< Initialization inputs
+   type(AD_ParameterType),       intent(in   ) :: p               !< Parameters (RotorType must be set)
+   integer(IntKi),               intent(in   ) :: AeroProjMod(:)  !< Resolved AeroProjMod per rotor
+   type(AD_InputFile),           intent(inout) :: InputFileData   !< Input file data
+   integer(IntKi),               intent(  out) :: ErrStat         !< Error status of the operation
+   character(*),                 intent(  out) :: ErrMsg          !< Error message if ErrStat /= ErrID_None
+
+   integer(IntKi)                              :: iR
+   character(*), parameter                     :: RoutineName = 'CheckRotorTypeInputs'
+
+   ErrStat = ErrID_None
+   ErrMsg  = ""
+
+   if (all(p%rotors(:)%RotorType == RotorType_AxialFlow)) return
+
+   if (InputFileData%Wake_Mod /= WakeMod_None .and. InputFileData%Wake_Mod /= WakeMod_FVW) then
+      call SetErrStat(ErrID_Fatal, 'Wake_Mod must be 0 (none) or 3 (OLAF) when any rotor is cross-flow or other (RotorType 2 or 3).', ErrStat, ErrMsg, RoutineName)
+   end if
+
+   if (InputFileData%Skew_Mod == Skew_Mod_Orthogonal) then
+      call SetErrStat(ErrID_Fatal, 'Skew_Mod cannot be -1 (orthogonal) when any rotor is cross-flow or other (RotorType 2 or 3).', ErrStat, ErrMsg, RoutineName)
+   end if
+
+   do iR = 1, size(p%rotors)
+      if (p%rotors(iR)%RotorType == RotorType_AxialFlow) cycle
+      if (AeroProjMod(iR) /= APM_LiftingLine) then
+         call SetErrStat(ErrID_Fatal, 'AeroProjMod must be 3 (lifting line) for cross-flow or other rotors (rotor '//trim(num2lstr(iR))//').', ErrStat, ErrMsg, RoutineName)
+      end if
+      if (InitInp%rotors(iR)%MirrorRotor) then
+         call SetErrStat(ErrID_Fatal, 'MirrorRotor is not yet supported for cross-flow or other rotors (rotor '//trim(num2lstr(iR))//').', ErrStat, ErrMsg, RoutineName)
+      end if
+   end do
+
+   if (InputFileData%DBEMT_Mod /= DBEMT_none) then
+      call WrScr('[WARN] DBEMT_Mod is ignored when any rotor is cross-flow or other (RotorType 2 or 3).')
+      InputFileData%DBEMT_Mod = DBEMT_none
+   end if
+end subroutine CheckRotorTypeInputs
 !----------------------------------------------------------------------------------------------------------------------------------   
 !> This subroutine reinitializes BEMT and UA, assuming that we will start the simulation over again, with only the inputs being different.
 !! This allows us to bypass reading input files and allocating arrays because p is already set.

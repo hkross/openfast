@@ -350,14 +350,14 @@ class AeroDynInflowLib(OpenFASTInterfaceType):
     def adi_setuprotor(
         self,
         i_turbine: int,
-        is_HAWT: int,
+        rotor_type: int,
         turb_ref_pos: npt.NDArray[np.float32]
     ) -> None:
         """Sets up a single rotor with initial root/mesh information.
 
         Args:
             i_turbine: Turbine number
-            is_HAWT: Flag indicating if turbine is horizontal axis (1) or not (0)
+            rotor_type: Rotor type: 1 (axial-flow), 2 (cross-flow), or 3 (other)
             turb_ref_pos: Reference position for the turbine [x, y, z]
 
         Raises:
@@ -377,7 +377,7 @@ class AeroDynInflowLib(OpenFASTInterfaceType):
 
         self.ADI_C_SetupRotor(
             c_int(i_turbine),                     # IN -> current turbine number (0-based)
-            c_int(is_HAWT),                       # IN -> 1: HAWT, 0: VAWT or cross-flow
+            c_int(rotor_type),                    # IN -> 1: axial-flow, 2: cross-flow, 3: other
             turb_ref_pos_c,                       # IN -> turbine reference position [x,y,z]
             init_arrays['hub_position_c'],        # IN -> initial hub position [x,y,z]
             init_arrays['hub_orientation_c'],     # IN -> initial hub orientation (DCM, flattened 3x3 matrix)
@@ -767,7 +767,7 @@ class AeroDynInflowLib(OpenFASTInterfaceType):
         #--------------------------------------
         self.ADI_C_SetupRotor.argtypes = [
             POINTER(c_int),                     # iturb
-            POINTER(c_int),                     # isHAWT
+            POINTER(c_int),                     # RotorType
             POINTER(c_float),                   # Turb_RefPos
             POINTER(c_float),                   # initHubPos
             POINTER(c_double),                  # initHubOrient_flat
