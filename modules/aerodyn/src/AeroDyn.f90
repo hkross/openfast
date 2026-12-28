@@ -44,6 +44,7 @@ module AeroDyn
 
    public :: AD_Init                           ! Initialization routine
    public :: ResolveAeroProjMod                ! Selects the aerodynamic projection method (public for unit testing)
+   public :: DiskAvgValues                     ! Disk-averaged inflow and axes (public for unit testing)
    public :: AD_ReInit                         ! Routine to reinitialize driver (re-initializes the states)
    public :: AD_End                            ! Ending routine (includes clean up)
    public :: AD_UpdateStates                   ! Loose coupling routine for solving for constraint states, integrating
@@ -3749,6 +3750,11 @@ subroutine SetInputsForBEMT(p, p_AD, u, RotInflow, m, indx, errStat, errMsg)
    tmp_skewVec = cross_product(tmpW,tmpD)
    tilt = sign(tilt,tmp_skewVec(2))
    m%tilt = tilt
+
+   if (p%RotorType == RotorType_Other) then  ! without a reference direction, these angles mean nothing
+      m%Yaw  = 0.0_ReKi
+      m%Tilt = 0.0_ReKi
+   end if
      
    ! "Angular velocity of rotor" rad/s
    ! MirrorRotor: BEMT is always presented a CW-equivalent problem; see mirror_rotor docs.
@@ -3756,7 +3762,9 @@ subroutine SetInputsForBEMT(p, p_AD, u, RotInflow, m, indx, errStat, errMsg)
    
    ! "Angle between the vector normal to the rotor plane and the wind vector (e.g., the yaw angle in the case of no tilt)" rad 
    denom = TwoNorm( m%V_diskAvg )
-   if (EqualRealNos(0.0_ReKi, denom)) then
+   if (p%RotorType == RotorType_CrossFlow) then
+      m%BEMT_u(indx)%chi0 = Calc_Chi0_CrossFlow( m%V_diskAvg, x_hat_disk )
+   elseif (p%RotorType == RotorType_Other .or. EqualRealNos(0.0_ReKi, denom)) then
       m%BEMT_u(indx)%chi0 = 0.0_ReKi
    else
          ! make sure we don't have numerical issues that make the ratio outside +/-1
@@ -3992,6 +4000,8 @@ subroutine DiskAvgValues(p, u, RotInflow, m, x_hat_disk, y_hat_disk, z_hat_disk,
    real(ReKi)                              :: z_hat(3)
    real(ReKi)                              :: tmp(3)
    real(ReKi)                              :: V_elast_diskAvg(3)
+   real(R8Ki)                              :: spin(3)                ! angular velocity of the rotor about its axis
+   real(R8Ki)                              :: r_avg(3)               ! average blade node position relative to the hub
    real(ReKi)                              :: tmp_sz, tmp_sz_y
    integer(intKi)                          :: j                      ! loop counter for nodes
    integer(intKi)                          :: k                      ! loop counter for blades
@@ -4021,20 +4031,42 @@ subroutine DiskAvgValues(p, u, RotInflow, m, x_hat_disk, y_hat_disk, z_hat_disk,
    end do
    V_elast_diskAvg = V_elast_diskAvg / real( p%NumBlades * p%NumBlNds, ReKi )
 
-      ! calculate disk-averaged relative wind speed, V_DiskAvg
-   m%V_diskAvg = m%AvgDiskVelDist - V_elast_diskAvg 
-   
-   
       ! orientation vectors:
    x_hat_disk = u%HubMotion%Orientation(1,:,1) !actually also x_hat_hub
 
-   m%V_dot_x  = dot_product( m%V_diskAvg, x_hat_disk )
+      ! For a cross-flow rotor, the blade velocity due to rotor spin lies in the plane of the inflow, and it only
+      ! cancels in the average if the blades are evenly spaced. Remove it, keeping platform and structural motion.
+   if (p%RotorType == RotorType_CrossFlow) then
+      r_avg = 0.0_R8Ki
+      do k=1,p%NumBlades
+         do j=1,p%NumBlNds
+            r_avg = r_avg + u%BladeMotion(k)%Position(:,j) + u%BladeMotion(k)%TranslationDisp(:,j)
+         end do
+      end do
+      r_avg = r_avg / real( p%NumBlades * p%NumBlNds, R8Ki ) - ( u%HubMotion%Position(:,1) + u%HubMotion%TranslationDisp(:,1) )
+      spin  = dot_product( real(u%HubMotion%RotationVel(:,1), R8Ki), x_hat_disk ) * x_hat_disk
+      V_elast_diskAvg = V_elast_diskAvg - real( cross_product( spin, r_avg ), ReKi )
+   end if
+
+      ! calculate disk-averaged relative wind speed, V_DiskAvg
+   m%V_diskAvg = m%AvgDiskVelDist - V_elast_diskAvg
+
+      ! reference inflow speed
+   select case (p%RotorType)
+      case (RotorType_CrossFlow)    ! speed perpendicular to the rotation axis
+         m%V_dot_x = TwoNorm( m%V_diskAvg - real( dot_product(m%V_diskAvg, x_hat_disk) * x_hat_disk, ReKi ) )
+      case (RotorType_Other)        ! there is no reference direction
+         m%V_dot_x = 0.0_ReKi
+      case default
+         m%V_dot_x = dot_product( m%V_diskAvg, x_hat_disk )
+   end select
    
    
    ! These values are not used in the Envision code base; stored here only for easier merging from OpenFAST:
    if (present(y_hat_disk)) then
    
-      tmp    = m%V_dot_x * x_hat_disk - m%V_diskAvg
+         ! the in-plane part of the inflow; V_dot_x is only the axial component for axial-flow rotors
+      tmp    = real( dot_product( m%V_diskAvg, x_hat_disk ), ReKi ) * x_hat_disk - m%V_diskAvg
       tmp_sz = TwoNorm(tmp)
       if ( EqualRealNos( tmp_sz, 0.0_ReKi ) ) then
          y_hat_disk = u%HubMotion%Orientation(2,:,1)

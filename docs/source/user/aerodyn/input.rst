@@ -98,6 +98,37 @@ When ``Wake_Mod`` is set to 3, the free vortex wake model is used, also referred
 The calling code sets a rotor type for each rotor: axial-flow, cross-flow, or other (the AeroDyn driver reads it as ``RotorType``; OpenFAST always uses axial-flow).
 If any rotor is cross-flow or other, ``Wake_Mod`` must be 0 or 3, ``Skew_Mod`` cannot be -1, and ``DBEMT_Mod`` is ignored with a warning.
 
+.. _ad_rotor_type_outputs:
+
+The rotor-averaged outputs depend on the rotor type. The table applies equally to the ``RtFld*`` names of the ``RtAero*`` channels.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Channel
+     - Axial-flow
+     - Cross-flow
+     - Other
+   * - ``RtSpeed``, ``RtAeroPwr``, ``RtAeroF{x,y,z}{h,i}``, ``RtAeroM{x,y,z}{h,i}``, ``RtVAvg{x,y,z}h``
+     - valid
+     - valid
+     - valid
+   * - ``RtTSR``, ``RtSkew``, ``RtArea``, ``RtAeroCp``, ``RtAeroCq``, ``RtAeroCt``
+     - valid
+     - valid, as defined below
+     - ``INVALID`` (written as zero)
+
+For a cross-flow rotor:
+
+- The reference inflow speed, used by ``RtTSR`` and the rotor coefficients, is the disk-averaged relative inflow speed perpendicular to the rotation axis.
+  The blade velocity due to rotor spin is not included in this average or in ``RtVAvg{x,y,z}h``.
+- ``RtArea`` is the frontal area: the integral along the rotation axis of twice the largest blade radius, using the undeflected geometry.
+  Overlapping blades count once, and struts perpendicular to the axis and gaps between blades add no area.
+- ``RtAeroCt`` uses the rotor force along the inflow direction perpendicular to the axis, rather than the force along the axis.
+- ``RtSkew`` is the signed angle of the inflow out of the plane normal to the rotation axis. It is zero when the inflow is perpendicular to the axis.
+- Blade azimuth is measured from the blade spanwise direction, so it is reported as zero for blades parallel to the rotation axis.
+  With the AeroDyn driver, use its ``Azimuth`` channel instead. This is the rotation angle of the rotor from its initial position, so add the angular offset of each blade to get blade positions.
+
 
 **~~AFAeroMod~~**
 This input has been removed. See ``UA_Mod`` below.
@@ -675,6 +706,9 @@ is requested for (0 to 9) and ``TwOutNd`` on the next line is a list
 separated by any combination of commas, semicolons, spaces, and/or tabs.
 The outputs specified in the ``OutList`` section determine which
 quantities are actually output at these nodes.
+
+The definitions of some rotor-averaged outputs depend on the rotor type; see
+:ref:`outputs by rotor type <ad_rotor_type_outputs>`.
 
 .. _ad_tower_geom:
 

@@ -47,8 +47,14 @@ PURE REAL(ReKi) FUNCTION Calc_MaxRadius(p, u) result(rmax)
    TYPE(RotInputType),        INTENT(IN   ) :: u    !< Inputs
    real(ReKi)     :: y_hat_disk(3), z_hat_disk(3), dr_gl(3), rLocal
    integer(IntKi) :: iB, j
-   y_hat_disk = u%HubMotion%Orientation(2,:,1)
-   z_hat_disk = u%HubMotion%Orientation(3,:,1)
+   if (p%RotorType == RotorType_CrossFlow) then
+      ! undeflected hub orientation, consistent with the undeflected node positions, so platform tilt has no effect
+      y_hat_disk = u%HubMotion%RefOrientation(2,:,1)
+      z_hat_disk = u%HubMotion%RefOrientation(3,:,1)
+   else
+      y_hat_disk = u%HubMotion%Orientation(2,:,1)
+      z_hat_disk = u%HubMotion%Orientation(3,:,1)
+   end if
    rmax = 0.0_ReKi
    do iB=1,p%numBlades
       do j=1,p%NumBlNds
@@ -58,6 +64,73 @@ PURE REAL(ReKi) FUNCTION Calc_MaxRadius(p, u) result(rmax)
       end do !j=nodes
    end do !iB=blades
 END FUNCTION Calc_MaxRadius
+
+!> Reference area of a rotor, used for RtArea and the rotor force coefficients.
+!!   - Axial-flow: the disk of radius rmax
+!!   - Cross-flow: the frontal area, i.e., the integral along the rotation axis of twice the outer radius,
+!!                 using the undeflected geometry. Overlapping blades count once and gaps add no area.
+!!   - Other:      not defined (zero)
+PURE REAL(ReKi) FUNCTION Calc_RefArea(p, u, rmax) result(Area)
+   TYPE(RotParameterType),    INTENT(IN   ) :: p    !< The module parameters
+   TYPE(RotInputType),        INTENT(IN   ) :: u    !< Inputs
+   REAL(ReKi),                INTENT(IN   ) :: rmax !< Maximum radius (used for axial-flow rotors)
+   real(R8Ki)     :: x_hat(3), dr(3)
+   real(R8Ki)     :: s(p%NumBlNds,p%NumBlades)          ! position of each node along the rotation axis
+   real(R8Ki)     :: r(p%NumBlNds,p%NumBlades)          ! distance of each node from the rotation axis
+   real(R8Ki)     :: sSorted(p%NumBlNds*p%NumBlades)
+   real(R8Ki)     :: sA, sB, rA, rB, slope, sTmp, tol
+   integer(IntKi) :: i, j, k, n
+
+   Area = 0.0_ReKi
+   if (p%RotorType == RotorType_AxialFlow) then
+      Area = pi * rmax**2
+      return
+   end if
+   if (p%RotorType /= RotorType_CrossFlow .or. p%NumBlades == 0) return
+
+   x_hat = u%HubMotion%RefOrientation(1,:,1)
+   do k=1,p%NumBlades
+      do j=1,p%NumBlNds
+         dr     = u%BladeMotion(k)%Position(:,j) - u%HubMotion%Position(:,1)
+         s(j,k) = dot_product(dr, x_hat)
+         dr     = dr - s(j,k) * x_hat
+         r(j,k) = sqrt( dot_product(dr, dr) )
+      end do
+   end do
+
+   ! insertion sort of the node positions along the axis
+   sSorted = reshape(s, shape(sSorted))
+   do i=2,size(sSorted)
+      sTmp = sSorted(i)
+      n = i - 1
+      do while (n > 0)
+         if (sSorted(n) <= sTmp) exit
+         sSorted(n+1) = sSorted(n)
+         n = n - 1
+      end do
+      sSorted(n+1) = sTmp
+   end do
+   tol = 1.0e-6_R8Ki * (sSorted(size(sSorted)) - sSorted(1))
+
+   ! trapezoid rule over each interval, using the largest radius of any blade segment spanning it
+   do i=1,size(sSorted)-1
+      sA = sSorted(i)
+      sB = sSorted(i+1)
+      if (sB - sA <= tol) cycle
+      rA = 0.0_R8Ki
+      rB = 0.0_R8Ki
+      do k=1,p%NumBlades
+         do j=1,p%NumBlNds-1
+            if (abs(s(j+1,k) - s(j,k)) <= tol) cycle     ! perpendicular to the axis (e.g., a strut)
+            if (min(s(j,k), s(j+1,k)) > sA + tol .or. max(s(j,k), s(j+1,k)) < sB - tol) cycle
+            slope = (r(j+1,k) - r(j,k)) / (s(j+1,k) - s(j,k))
+            rA = max(rA, r(j,k) + slope*(sA - s(j,k)))
+            rB = max(rB, r(j,k) + slope*(sB - s(j,k)))
+         end do
+      end do
+      Area = Area + real( (rA + rB) * (sB - sA), ReKi )
+   end do
+END FUNCTION Calc_RefArea
 
 !> Rotor speed
 PURE REAL(ReKi) FUNCTION Calc_Omega(u)
@@ -81,6 +154,20 @@ REAL(ReKi) FUNCTION Calc_Chi0(V_diskAvg, V_dot_x)
       Calc_Chi0 = acos( sy )
    end if
 END FUNCTION Calc_Chi0
+
+!> Skew angle of a cross-flow rotor: signed angle of the inflow out of the plane normal to the rotation axis
+REAL(ReKi) FUNCTION Calc_Chi0_CrossFlow(V_diskAvg, x_hat_disk)
+   REAL(ReKi), INTENT(IN  ) :: V_diskAvg(3)
+   REAL(R8Ki), INTENT(IN  ) :: x_hat_disk(3)  !< unit vector along the rotation axis
+   REAL(ReKi) :: V_norm, sy
+   V_norm = TwoNorm( V_diskAvg )
+   if ( EqualRealNos( V_norm, 0.0_ReKi ) ) then
+      Calc_Chi0_CrossFlow = 0.0_ReKi
+   else
+      sy = real( dot_product(V_diskAvg, x_hat_disk), ReKi ) / V_norm
+      Calc_Chi0_CrossFlow = asin( max( -1.0_ReKi, min( 1.0_ReKi, sy ) ) )
+   end if
+END FUNCTION Calc_Chi0_CrossFlow
 
 
 !----------------------------------------------------------------------------------------------------------------------------------
@@ -326,7 +413,7 @@ CONTAINS
    
 
       m%AllOuts( RtSpeed ) = omega*RPS2RPM
-      m%AllOuts( RtArea  ) = pi * rmax**2
+      m%AllOuts( RtArea  ) = Calc_RefArea(p, u, rmax)
       
       tmp = matmul( u%HubMotion%Orientation(:,:,1), m%V_DiskAvg )
       m%AllOuts( RtVAvgxh ) = tmp(1)
@@ -404,7 +491,7 @@ CONTAINS
       end do  ! k=blades
    
          ! rotor outputs
-      if ( abs( m%V_dot_x ) < 0.04_ReKi .or. p%NumBlades == 0 ) then ! < 0.018 is close to "v_dot_x**3 not equal to 0" (cubed because of Cp denominator)
+      if ( abs( m%V_dot_x ) < 0.04_ReKi .or. p%NumBlades == 0 .or. m%AllOuts( RtArea ) <= 0.0_ReKi ) then ! < 0.018 is close to "v_dot_x**3 not equal to 0" (cubed because of Cp denominator)
          m%AllOuts( RtAeroCp ) = 0.0_ReKi
          m%AllOuts( RtAeroCq ) = 0.0_ReKi
          m%AllOuts( RtAeroCt ) = 0.0_ReKi
@@ -414,7 +501,14 @@ CONTAINS
       
          m%AllOuts( RtAeroCp ) = m%AllOuts( RtAeroPwr ) / (denom * m%V_dot_x)
          m%AllOuts( RtAeroCq ) = m%AllOuts( RtAeroMxh ) / (denom * rmax )
-         m%AllOuts( RtAeroCt ) = m%AllOuts( RtAeroFxh ) /  denom
+         if (p%RotorType == RotorType_CrossFlow) then
+            ! thrust is the force along the inflow perpendicular to the rotation axis; V_dot_x is its speed
+            tmp = real( u%HubMotion%Orientation(1,:,1), ReKi )
+            tmp = m%V_diskAvg - dot_product( m%V_diskAvg, tmp ) * tmp
+            m%AllOuts( RtAeroCt ) = dot_product( force, tmp ) / (denom * m%V_dot_x)
+         else
+            m%AllOuts( RtAeroCt ) = m%AllOuts( RtAeroFxh ) /  denom
+         end if
       end if
       
 
@@ -605,8 +699,14 @@ CONTAINS
       end do ! blades
 
 
-!     m%AllOuts( RtArea  ) = pi*rmax**2     ! TODO vertical axis
-      m%AllOuts( RtSkew  ) = Calc_Chi0(m%V_diskAvg, m%V_dot_x) * R2D 
+      select case (p%RotorType)
+         case (RotorType_CrossFlow)
+            m%AllOuts( RtSkew  ) = Calc_Chi0_CrossFlow(m%V_diskAvg, u%HubMotion%Orientation(1,:,1)) * R2D
+         case (RotorType_Other)
+            m%AllOuts( RtSkew  ) = 0.0_ReKi
+         case default
+            m%AllOuts( RtSkew  ) = Calc_Chi0(m%V_diskAvg, m%V_dot_x) * R2D
+      end select
 
       if ( EqualRealNos( REAL(m%V_dot_x, SiKi), 0.0_SiKi ) ) then
         m%AllOuts( RtTSR )    = 0.0_ReKi
@@ -2388,6 +2488,15 @@ SUBROUTINE SetOutParam(OutList, p, p_AD, ErrStat, ErrMsg )
       
    if (p%DBEMT_Mod == DBEMT_none) then
       InvalidOutput( DBEMTau1 ) = .true.
+   end if
+
+   if (p%RotorType == RotorType_Other) then  ! there is no reference direction, axis, or area
+      InvalidOutput( RtTSR    ) = .true.
+      InvalidOutput( RtSkew   ) = .true.
+      InvalidOutput( RtArea   ) = .true.
+      InvalidOutput( RtAeroCp ) = .true.
+      InvalidOutput( RtAeroCq ) = .true.
+      InvalidOutput( RtAeroCt ) = .true.
    end if
 
    if ( p%MHK == MHK_None ) then  ! Invalid buoyant loads
