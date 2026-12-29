@@ -110,7 +110,8 @@ PURE REAL(ReKi) FUNCTION Calc_RefArea(p, u, rmax) result(Area)
       end do
       sSorted(n+1) = sTmp
    end do
-   tol = 1.0e-6_R8Ki * (sSorted(size(sSorted)) - sSorted(1))
+   ! tolerance relative to the rotor size, so that round-off doesn't give a flat rotor a tiny area
+   tol = 1.0e-6_R8Ki * max( sSorted(size(sSorted)) - sSorted(1), maxval(r) )
 
    ! trapezoid rule over each interval, using the largest radius of any blade segment spanning it
    do i=1,size(sSorted)-1

@@ -53,6 +53,23 @@ subroutine SetRotor(RotorType, s, r, azimuth, p, u)
    end do
 end subroutine
 
+!> Rotate the reference geometry about the global x axis through the hub
+subroutine TiltRotor(u, angle)
+   type(RotInputType), intent(inout) :: u
+   real(R8Ki),         intent(in)    :: angle
+   real(R8Ki) :: Q(3,3), hub(3)
+   integer :: j, k
+
+   Q = reshape([1.0_R8Ki, 0.0_R8Ki, 0.0_R8Ki,   0.0_R8Ki, cos(angle), sin(angle),   0.0_R8Ki, -sin(angle), cos(angle)], [3,3])
+   hub = u%HubMotion%Position(:,1)
+   u%HubMotion%RefOrientation(:,:,1) = matmul(u%HubMotion%RefOrientation(:,:,1), transpose(Q))
+   do k=1,size(u%BladeMotion)
+      do j=1,size(u%BladeMotion(k)%Position,2)
+         u%BladeMotion(k)%Position(:,j) = real(hub + matmul(Q, u%BladeMotion(k)%Position(:,j) - hub), ReKi)
+      end do
+   end do
+end subroutine
+
 subroutine test_Calc_RefArea(error)
    type(error_type), allocatable, intent(out) :: error
    type(RotParameterType) :: p
@@ -78,6 +95,12 @@ subroutine test_Calc_RefArea(error)
    end do
    call SetRotor(RotorType_CrossFlow, sCurve, rCurve, [0.0_R8Ki, 2.0_R8Ki], p, u)
    call check(error, Calc_RefArea(p, u, real(R, ReKi)), real(4*R*H/3, ReKi), thr=1.0e-3_ReKi); if (allocated(error)) return
+
+   ! A flat rotor on a tilted axis has exactly no area: round-off along the axis must not count
+   s(:,:) = 0.0_R8Ki;  rad(1,:) = 0.3_R8Ki;  rad(2,:) = R
+   call SetRotor(RotorType_CrossFlow, s, rad, [0.1_R8Ki, 1.7_R8Ki, 3.3_R8Ki, 4.9_R8Ki], p, u)
+   call TiltRotor(u, 0.37_R8Ki)
+   call check(error, Calc_RefArea(p, u, real(R, ReKi)) <= 0.0_ReKi, "flat rotor has a non-zero area"); if (allocated(error)) return
 
    ! Other rotor types: disk for axial-flow, undefined for other
    p%RotorType = RotorType_AxialFlow

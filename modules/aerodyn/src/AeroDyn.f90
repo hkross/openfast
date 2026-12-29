@@ -517,6 +517,16 @@ subroutine AD_Init( InitInp, u, p, x, xd, z, OtherState, y, m, Interval, InitOut
       if (Failed()) return;
    enddo
 
+      ! Rotor coefficients of a cross-flow rotor are based on its frontal area, so warn if it doesn't have one
+   do iR = 1, nRotors
+      if (p%rotors(iR)%RotorType == RotorType_CrossFlow .and. p%rotors(iR)%NumBlades > 0) then
+         if (Calc_RefArea(p%rotors(iR), u%rotors(iR), 0.0_ReKi) <= 0.0_ReKi) then  ! rmax is not used for cross-flow
+            call WrScr('[WARN] The blades of cross-flow rotor '//trim(num2lstr(iR))//' have no extent along the rotation axis, so'// &
+                       ' RtArea and the rotor coefficients will be zero. Check RotorType and the blade geometry.')
+         end if
+      end if
+   end do
+
       !............................................................................................
       ! Calculate buoyancy parameters
       !............................................................................................

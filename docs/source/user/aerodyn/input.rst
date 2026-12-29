@@ -124,6 +124,7 @@ For a cross-flow rotor:
   The blade velocity due to rotor spin is not included in this average or in ``RtVAvg{x,y,z}h``.
 - ``RtArea`` is the frontal area: the integral along the rotation axis of twice the largest blade radius, using the undeflected geometry.
   Overlapping blades count once, and struts perpendicular to the axis and gaps between blades add no area.
+  If the blades have no extent along the axis, AeroDyn prints a warning, and ``RtArea`` and the rotor coefficients are zero.
 - ``RtAeroCt`` uses the rotor force along the inflow direction perpendicular to the axis, rather than the force along the axis.
 - ``RtSkew`` is the signed angle of the inflow out of the plane normal to the rotation axis. It is zero when the inflow is perpendicular to the axis.
 - Blade azimuth is measured from the blade spanwise direction, so it is reported as zero for blades parallel to the rotation axis.
