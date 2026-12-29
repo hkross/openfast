@@ -19,6 +19,7 @@ subroutine test_AD_RotorType_suite(testsuite)
    type(unittest_type), allocatable, intent(out) :: testsuite(:)
    testsuite = [new_unittest("test_ResolveAeroProjMod", test_ResolveAeroProjMod), &
                 new_unittest("test_DiskAvgValues", test_DiskAvgValues), &
+                new_unittest("test_CrossFlowAzimuth", test_CrossFlowAzimuth), &
                 new_unittest("test_Calc_Chi0_CrossFlow", test_Calc_Chi0_CrossFlow), &
                 new_unittest("test_Calc_RefArea", test_Calc_RefArea), &
                 new_unittest("test_Calc_MaxRadius_tilted", test_Calc_MaxRadius_tilted)]
@@ -226,6 +227,63 @@ subroutine CheckDiskAvg(error, RotorType, NumBlades, HubOrientation, ExpectedSpe
    call check(error, real(dot_product(y_hat, x_hat), ReKi), 0.0_ReKi, thr=Tol); if (allocated(error)) return
    call check(error, real(dot_product(z_hat, x_hat), ReKi), 0.0_ReKi, thr=Tol); if (allocated(error)) return
    call check(error, real(dot_product(y_hat, z_hat), ReKi), 0.0_ReKi, thr=Tol)
+end subroutine
+
+!> Cross-flow azimuth is found from the mid-span position: 0 where the blade moves into the flow, 90 deg furthest upstream.
+!! Checked for a straight blade parallel to the axis and a curved blade whose ends are on the axis.
+subroutine test_CrossFlowAzimuth(error)
+   type(error_type), allocatable, intent(out) :: error
+   ! vertical rotation axis (hub x = global z) and wind along global x, so these are 0, 90, 180 and 270 deg
+   real(R8Ki), parameter :: Directions(3,4) = reshape([ 0, 1, 0,   -1, 0, 0,   0, -1, 0,   1, 0, 0], [3,4])
+   real(R8Ki), parameter :: Height(3) = [-0.5_R8Ki, 0.0_R8Ki, 0.5_R8Ki]
+   real(R8Ki), parameter :: Straight(3) = [0.5_R8Ki, 0.5_R8Ki, 0.5_R8Ki]
+   real(R8Ki), parameter :: Curved(3)   = [0.0_R8Ki, 0.5_R8Ki, 0.0_R8Ki]
+   integer :: i
+
+   do i=1,4
+      call CheckAzimuth(error, Directions(:,i), Straight, Height, 90.0_R8Ki*(i-1)); if (allocated(error)) return
+      call CheckAzimuth(error, Directions(:,i), Curved,   Height, 90.0_R8Ki*(i-1)); if (allocated(error)) return
+   end do
+end subroutine
+
+subroutine CheckAzimuth(error, Direction, Radius, Height, ExpectedDeg)
+   type(error_type), allocatable, intent(out) :: error
+   real(R8Ki), intent(in) :: Direction(3), Radius(3), Height(3), ExpectedDeg
+
+   type(RotParameterType) :: p
+   type(RotInputType)     :: u
+   type(RotInflowType)    :: RotInflow
+   type(RotMiscVarType)   :: m
+   real(R8Ki) :: x_hat(3), y_hat(3), z_hat(3), Azimuth(1), diff
+   integer :: j
+
+   p%RotorType = RotorType_CrossFlow
+   p%NumBlades = 1
+   p%NumBlNds  = 3
+   p%RotDir    = 1
+   allocate(u%HubMotion%Position(3,1), u%HubMotion%TranslationDisp(3,1), u%HubMotion%RotationVel(3,1), u%HubMotion%Orientation(3,3,1))
+   allocate(u%BladeMotion(1), u%BladeRootMotion(1), RotInflow%Blade(1))
+   allocate(u%BladeMotion(1)%Position(3,3), u%BladeMotion(1)%TranslationDisp(3,3), u%BladeMotion(1)%TranslationVel(3,3))
+   allocate(RotInflow%Blade(1)%InflowVel(3,3), m%DisturbedInflow(3,3,1))
+
+   u%HubMotion%Position          = 0.0_ReKi
+   u%HubMotion%TranslationDisp   = 0.0_R8Ki
+   u%HubMotion%RotationVel       = 0.0_ReKi
+   u%HubMotion%Orientation(:,:,1) = reshape([0, 1, 0,   0, 0, 1,   1, 0, 0], [3,3])
+   do j=1,3
+      u%BladeMotion(1)%Position(:,j)        = real(Radius(j)*Direction + Height(j)*[0, 0, 1], ReKi)
+      u%BladeMotion(1)%TranslationDisp(:,j) = 0.0_R8Ki
+      u%BladeMotion(1)%TranslationVel(:,j)  = 0.0_ReKi
+      RotInflow%Blade(1)%InflowVel(:,j)     = [1.0_ReKi, 0.0_ReKi, 0.0_ReKi]
+      m%DisturbedInflow(:,j,1)              = [1.0_ReKi, 0.0_ReKi, 0.0_ReKi]
+   end do
+
+   call DiskAvgValues(p, u, RotInflow, m, x_hat, y_hat, z_hat, Azimuth)
+
+   ! difference wrapped to (-180, 180] degrees
+   diff = Azimuth(1) - ExpectedDeg * acos(-1.0_R8Ki) / 180.0_R8Ki
+   diff = atan2(sin(diff), cos(diff))
+   call check(error, real(diff, ReKi), 0.0_ReKi, thr=1.0e-5_ReKi)
 end subroutine
 
 subroutine test_Calc_Chi0_CrossFlow(error)

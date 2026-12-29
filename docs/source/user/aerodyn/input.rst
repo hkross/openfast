@@ -127,8 +127,9 @@ For a cross-flow rotor:
   If the blades have no extent along the axis, AeroDyn prints a warning, and ``RtArea`` and the rotor coefficients are zero.
 - ``RtAeroCt`` uses the rotor force along the inflow direction perpendicular to the axis, rather than the force along the axis.
 - ``RtSkew`` is the signed angle of the inflow out of the plane normal to the rotation axis. It is zero when the inflow is perpendicular to the axis.
-- Blade azimuth is measured from the blade spanwise direction, so it is reported as zero for blades parallel to the rotation axis.
-  With the AeroDyn driver, use its ``Azimuth`` channel instead. This is the rotation angle of the rotor from its initial position, so add the angular offset of each blade to get blade positions.
+- ``B#Azimuth`` gives the position of the middle of each blade about the rotation axis, relative to the inflow perpendicular to that axis.
+  For rotation about the positive hub x-axis, 0° is where the blade moves into the flow and 90° is where it is furthest upstream (for negative rotor speeds, 0° is where the blade moves with the flow).
+  With the AeroDyn driver, ``B1Azimuth`` equals the ``Azimuth`` channel if blade 1 starts at the 0° position.
 
 
 **~~AFAeroMod~~**

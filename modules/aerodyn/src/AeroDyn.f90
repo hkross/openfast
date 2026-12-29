@@ -3704,7 +3704,6 @@ subroutine SetInputsForBEMT(p, p_AD, u, RotInflow, m, indx, errStat, errMsg)
    real(R8Ki)                              :: dr(3), dz(3)
    real(R8Ki)                              :: theta(3)
    real(R8Ki)                              :: orientation(3,3)
-   real(R8Ki)                              :: orientationBladeAzimuth(3,3,1)
    ErrStat = ErrID_None
    ErrMsg  = ""
 
@@ -3810,15 +3809,8 @@ subroutine SetInputsForBEMT(p, p_AD, u, RotInflow, m, indx, errStat, errMsg)
       m%BEMT_u(indx)%psi_s = Azimuth
    elseif (p%AeroProjMod==APM_BEM_Polar) then
 
-      do k=1,p%NumBlades
-         ! Determine current azimuth angle and pitch axis vector of blade k
-         call Calculate_MeshOrientation_Rel2Hub(u%BladeRootMotion(k), u%HubMotion, x_hat_disk, orientationBladeAzimuth)
-         
-         ! Extract azimuth angle for blade k
-         ! NOTE: EB, this might need improvements (express wrt hub, also deal with case hubRad=0). This is likely not psi_skew. 
-         theta = -EulerExtract( transpose(orientationBladeAzimuth(:,:,1)) )
-         m%BEMT_u(indx)%psi_s(k) = p%RotDir * theta(1)
-      end do !k=blades
+      call Calc_PolarAzimuth(p, u, x_hat_disk, Azimuth)
+      m%BEMT_u(indx)%psi_s = Azimuth
          
       ! Find the most-downwind azimuth angle needed by the skewed wake correction model
       windCrossDisk = cross_product( x_hat_wind, x_hat_disk )
@@ -4012,6 +4004,7 @@ subroutine DiskAvgValues(p, u, RotInflow, m, x_hat_disk, y_hat_disk, z_hat_disk,
    real(ReKi)                              :: V_elast_diskAvg(3)
    real(R8Ki)                              :: spin(3)                ! angular velocity of the rotor about its axis
    real(R8Ki)                              :: r_avg(3)               ! average blade node position relative to the hub
+   real(R8Ki)                              :: r_mid(3)               ! mid-span blade position relative to the hub
    real(ReKi)                              :: tmp_sz, tmp_sz_y
    integer(intKi)                          :: j                      ! loop counter for nodes
    integer(intKi)                          :: k                      ! loop counter for blades
@@ -4091,9 +4084,19 @@ subroutine DiskAvgValues(p, u, RotInflow, m, x_hat_disk, y_hat_disk, z_hat_disk,
 
          ! "Azimuth angle" rad
       do k=1,p%NumBlades
-         z_hat = u%BladeRootMotion(k)%Orientation(3,:,1)
-         tmp_sz_y = -1.0*dot_product(z_hat,y_hat_disk)
-         tmp_sz   =      dot_product(z_hat,z_hat_disk)
+         if (p%RotorType == RotorType_CrossFlow) then
+            ! Blades may be parallel to the rotation axis, so use the position of the blade, not the direction of its span.
+            ! For rotation about +x_hat_disk, zero is where the blade moves into the flow and 90 deg is furthest upstream.
+            r_mid    = MidSpanPosition(u%BladeMotion(k)) - ( u%HubMotion%Position(:,1) + u%HubMotion%TranslationDisp(:,1) )
+            tmp_sz_y =      dot_product(r_mid,y_hat_disk)
+            tmp_sz   = -1.0*dot_product(r_mid,z_hat_disk)
+            ! so that round-off at the zero position can't give 360 deg instead of 0
+            if (abs(tmp_sz_y) < 1.0e-6_ReKi * tmp_sz) tmp_sz_y = 0.0_ReKi
+         else
+            z_hat = u%BladeRootMotion(k)%Orientation(3,:,1)
+            tmp_sz_y = -1.0*dot_product(z_hat,y_hat_disk)
+            tmp_sz   =      dot_product(z_hat,z_hat_disk)
+         end if
          if ( EqualRealNos(tmp_sz_y,0.0_ReKi) .and. EqualRealNos(tmp_sz,0.0_ReKi) ) then
             Azimuth(k) = 0.0_ReKi
          else
@@ -4104,6 +4107,51 @@ subroutine DiskAvgValues(p, u, RotInflow, m, x_hat_disk, y_hat_disk, z_hat_disk,
    end if
    
 end subroutine DiskAvgValues
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Current position of the middle of a blade, measured by length along its undeflected nodes
+function MidSpanPosition(BladeMotion) result(Pos)
+   type(MeshType), intent(in   )  :: BladeMotion
+   real(R8Ki)                     :: Pos(3)
+   real(R8Ki)                     :: Length, s, ds, w
+   integer(intKi)                 :: j, NumNodes
+
+   NumNodes = size(BladeMotion%Position, 2)
+   Length = 0.0_R8Ki
+   do j=2,NumNodes
+      Length = Length + TwoNorm( real(BladeMotion%Position(:,j) - BladeMotion%Position(:,j-1), R8Ki) )
+   end do
+
+   Pos = BladeMotion%Position(:,1) + BladeMotion%TranslationDisp(:,1)
+   s = 0.0_R8Ki
+   do j=2,NumNodes
+      ds = TwoNorm( real(BladeMotion%Position(:,j) - BladeMotion%Position(:,j-1), R8Ki) )
+      if (ds > 0.0_R8Ki .and. s + ds >= 0.5_R8Ki*Length) then
+         w = (0.5_R8Ki*Length - s) / ds
+         Pos = (1.0_R8Ki - w) * (BladeMotion%Position(:,j-1) + BladeMotion%TranslationDisp(:,j-1)) &
+                           + w * (BladeMotion%Position(:,j  ) + BladeMotion%TranslationDisp(:,j  ))
+         return
+      end if
+      s = s + ds
+   end do
+end function MidSpanPosition
+!----------------------------------------------------------------------------------------------------------------------------------
+!> Blade azimuth for the polar projection: the angle of each blade root about the rotor axis
+subroutine Calc_PolarAzimuth(p, u, x_hat_disk, Azimuth)
+   type(RotParameterType),  intent(in   )  :: p                               !< AD parameters
+   type(RotInputType),      intent(in   )  :: u                               !< AD Inputs at Time
+   real(R8Ki),              intent(in   )  :: x_hat_disk(3)
+   real(R8Ki),              intent(  out)  :: Azimuth(p%NumBlades)
+   real(R8Ki)                              :: theta(3)
+   real(R8Ki)                              :: orientation(3,3,1)
+   integer(intKi)                          :: k                      ! loop counter for blades
+
+   do k=1,p%NumBlades
+      call Calculate_MeshOrientation_Rel2Hub(u%BladeRootMotion(k), u%HubMotion, x_hat_disk, orientation)
+      ! NOTE: EB, this might need improvements (express wrt hub, also deal with case hubRad=0). This is likely not psi_skew.
+      theta = -EulerExtract( transpose(orientation(:,:,1)) )
+      Azimuth(k) = p%RotDir * theta(1)
+   end do !k=blades
+end subroutine Calc_PolarAzimuth
 !----------------------------------------------------------------------------------------------------------------------------------
 subroutine StorePitchAndAzimuth(p, u, m, ErrStat,ErrMsg)
    type(RotParameterType),  intent(in   )  :: p                               !< AD parameters
@@ -4312,7 +4360,10 @@ subroutine SetInputsForFVW(p, u, tIndx, m, errStat, errMsg)
    character(*),            intent(  out)  :: ErrMsg                          !< Error message if ErrStat /= ErrID_None
 
    real(R8Ki)                              :: x_hat_disk(3)
+   real(R8Ki)                              :: y_hat_disk(3)
+   real(R8Ki)                              :: z_hat_disk(3)
    real(R8Ki), allocatable                 :: thetaBladeNds(:,:)
+   real(R8Ki), allocatable                 :: Azimuth(:)
    
    integer(intKi)                          :: iR ! Loop on rotors
    integer(intKi)                          :: j, k  ! loop counter for blades
@@ -4326,9 +4377,18 @@ subroutine SetInputsForFVW(p, u, tIndx, m, errStat, errMsg)
 
    do iR =1, size(p%rotors)
       allocate(thetaBladeNds(p%rotors(iR)%NumBlNds, p%rotors(iR)%NumBlades))
+      allocate(Azimuth(p%rotors(iR)%NumBlades))
       ! Get disk average values and orientations
       ! NOTE: needed because it sets m%V_diskAvg and m%V_dot_x, needed by CalcOutput..
-      call DiskAvgValues(p%rotors(iR), u%rotors(iR), m%Inflow(tIndx)%RotInflow(iR), m%rotors(iR), x_hat_disk) ! also sets m%V_diskAvg and m%V_dot_x
+      call DiskAvgValues(p%rotors(iR), u%rotors(iR), m%Inflow(tIndx)%RotInflow(iR), m%rotors(iR), x_hat_disk, y_hat_disk, z_hat_disk, Azimuth) ! also sets m%V_diskAvg and m%V_dot_x
+
+      ! blade azimuth output, calculated as for BEMT
+      if (p%rotors(iR)%AeroProjMod==APM_BEM_Polar) call Calc_PolarAzimuth(p%rotors(iR), u%rotors(iR), x_hat_disk, Azimuth)
+      do k=1,min(p%rotors(iR)%NumBlades, AD_MaxBl_Out)
+         m%rotors(iR)%AllOuts( BAzimuth(k) ) = MODULO( real(Azimuth(k), ReKi)*R2D, 360.0_ReKi )
+         ! so that round-off at the zero position can't give 360 deg instead of 0
+         if (m%rotors(iR)%AllOuts( BAzimuth(k) ) > 359.9999_ReKi) m%rotors(iR)%AllOuts( BAzimuth(k) ) = 0.0_ReKi
+      end do
 
       ! Compute Orientation similar to BEM, only to have consistent outputs...
       ! TODO TODO TODO All this below is mostly a calcOutput thing, we should move it somewhere else!
@@ -4375,6 +4435,7 @@ subroutine SetInputsForFVW(p, u, tIndx, m, errStat, errMsg)
          end do !j=nodes
       enddo ! k blades
       if (allocated(thetaBladeNds)) deallocate(thetaBladeNds)
+      if (allocated(Azimuth)) deallocate(Azimuth)
    enddo ! iR, rotors
  
    if (ALLOCATED(m%FVW_u(tIndx)%V_wind)) then
