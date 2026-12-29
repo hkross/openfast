@@ -71,6 +71,40 @@ run aa_mirror   "not yet supported with the AeroAcoustics"   yes
 run olaf_mirror "not yet supported with the OLAF"            no
 run olaf_cw     "not yet supported with the OLAF"            no
 
+# ---------------------------------------------------------------------------
+# Cross-flow rotors cannot be mirrored.  OpenFAST always sets RotorType to
+# axial-flow, so this guard can only be reached through the AeroDyn driver.
+ADDRV=""
+for cand in "$BUILD_DEBUG/modules/aerodyn/aerodyn_driver" "$BUILD/modules/aerodyn/aerodyn_driver"; do
+  [ -x "$cand" ] && ADDRV="$cand" && break
+done
+
+# $1 = variant name, $2 = MirrorRotor (True/False), $3 = text to look for, $4 = "yes" if it must appear
+runad () {
+  local name=$1 mirror=$2 expect=$3 want=$4
+  if [ -z "$ADDRV" ]; then
+    echo "SKIP  $name  (no AeroDyn driver binary; build it with 'make aerodyn_driver')"
+    return
+  fi
+  rm -rf "$GC/$name"; cp -r "$REPO/reg_tests/r-test/modules/aerodyn/ad_VerticalAxis_OLAF" "$GC/$name"
+  sed -i -E "s#^([[:space:]]*)[A-Za-z]+([[:space:]]+MirrorRotor)#\1$mirror\2#" "$GC/$name/ad_driver.dvr"
+  cd "$GC/$name" || return
+  timeout 300 "$ADDRV" ad_driver.dvr > run.log 2>&1
+  local rc=$? got=no
+  grep -qF "$expect" run.log && got=yes
+  if [ "$got" = "$want" ]; then
+    echo "PASS  $name  (rc=$rc)  guard fired=$got, expected=$want"
+  else
+    echo "FAIL  $name  (rc=$rc)  guard fired=$got, expected=$want"
+    grep -i "FATAL\|Error" run.log | head -4 | sed 's/^/        /'
+  fi
+}
+
+CROSSFLOW_MSG="MirrorRotor is not yet supported for cross-flow or other rotors"
+runad crossflow_mirror True  "$CROSSFLOW_MSG" yes
+runad crossflow_cw     False "$CROSSFLOW_MSG" no
+runad crossflow_cw     False "terminated normally" yes
+
 # The VTK blade surfaces are built from the airfoil coordinate files rather than
 # from the mesh, so they carry a sign of their own that no channel comparison and
 # no node comparison can reach. This uses the release build and takes about 12 s.

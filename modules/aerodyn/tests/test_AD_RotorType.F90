@@ -103,39 +103,53 @@ end subroutine
 
 subroutine test_ResolveAeroProjMod(error)
    type(error_type), allocatable, intent(out) :: error
+   integer, parameter :: RotorTypes(3) = [RotorType_AxialFlow, RotorType_CrossFlow, RotorType_Other]
+   integer, parameter :: BEM_Mods(2)   = [BEMMod_2D, BEMMod_3D]
+   integer, parameter :: Requests(3)   = [APM_BEM_NoSweepPitchTwist, APM_BEM_Polar, APM_LiftingLine]
+   ! rows: RotorType, columns: BEM_Mod
+   integer, parameter :: Automatic(3,2) = reshape([APM_BEM_NoSweepPitchTwist, APM_LiftingLine, APM_LiftingLine,  &
+                                                   APM_BEM_Polar,             APM_LiftingLine, APM_LiftingLine], [3,2])
+   integer :: i, j, k
 
-   ! Axial-flow rotors follow BEM_Mod
-   call check(error, ResolveAeroProjMod(RotorType_AxialFlow, BEMMod_2D, -1), APM_BEM_NoSweepPitchTwist); if (allocated(error)) return
-   call check(error, ResolveAeroProjMod(RotorType_AxialFlow, BEMMod_3D, -1), APM_BEM_Polar);             if (allocated(error)) return
-   call check(error, ResolveAeroProjMod(RotorType_AxialFlow, 0, -1), -1);                                if (allocated(error)) return
-
-   ! Cross-flow and other rotors use the lifting line, whatever BEM_Mod is
-   call check(error, ResolveAeroProjMod(RotorType_CrossFlow, BEMMod_2D, -1), APM_LiftingLine); if (allocated(error)) return
-   call check(error, ResolveAeroProjMod(RotorType_Other,     BEMMod_3D, -1), APM_LiftingLine); if (allocated(error)) return
-
-   ! An explicit request from the caller is kept
-   call check(error, ResolveAeroProjMod(RotorType_AxialFlow, BEMMod_2D, APM_LiftingLine), APM_LiftingLine); if (allocated(error)) return
-   call check(error, ResolveAeroProjMod(RotorType_CrossFlow, BEMMod_2D, APM_BEM_Polar), APM_BEM_Polar)
+   do i=1,3
+      do j=1,2
+         call check(error, ResolveAeroProjMod(RotorTypes(i), BEM_Mods(j), -1), Automatic(i,j)); if (allocated(error)) return
+         ! An explicit request from the caller is kept (invalid combinations are rejected later)
+         do k=1,3
+            call check(error, ResolveAeroProjMod(RotorTypes(i), BEM_Mods(j), Requests(k)), Requests(k)); if (allocated(error)) return
+         end do
+      end do
+   end do
+   ! An unknown BEM_Mod is left unresolved for input validation to report
+   call check(error, ResolveAeroProjMod(RotorType_AxialFlow, 0, -1), -1)
 end subroutine
 
-!> One-bladed rotor, so that the blade velocity due to spin doesn't cancel in the disk average
+!> One and three blade rotors; with one blade, the velocity due to spin doesn't cancel in the disk average
 subroutine test_DiskAvgValues(error)
    type(error_type), allocatable, intent(out) :: error
    real(R8Ki) :: AxisVertical(3,3), AxisHorizontal(3,3)
+   integer    :: nB
 
    ! rows are the hub x (rotation axis), y and z axes in global coordinates
    AxisVertical   = reshape([0, 1, 0,   0, 0, 1,   1, 0, 0], [3,3])
    AxisHorizontal = reshape([0, 0, 1,   1, 0, 0,   0, 1, 0], [3,3])
 
    ! Inflow (3,0,4) and platform velocity (0.2,0.1,0) give a relative inflow of (2.8,-0.1,4)
-   call CheckDiskAvg(error, RotorType_CrossFlow, AxisVertical,   sqrt(2.8_ReKi**2 + 0.1_ReKi**2)); if (allocated(error)) return
-   call CheckDiskAvg(error, RotorType_CrossFlow, AxisHorizontal, sqrt(2.8_ReKi**2 + 4.0_ReKi**2)); if (allocated(error)) return
-   call CheckDiskAvg(error, RotorType_Other,     AxisVertical,   0.0_ReKi)
+   ! Cross-flow: the same speed with one, two or three blades
+   do nB=1,3
+      call CheckDiskAvg(error, RotorType_CrossFlow, nB, AxisVertical,   sqrt(2.8_ReKi**2 + 0.1_ReKi**2)); if (allocated(error)) return
+      call CheckDiskAvg(error, RotorType_CrossFlow, nB, AxisHorizontal, sqrt(2.8_ReKi**2 + 4.0_ReKi**2)); if (allocated(error)) return
+   end do
+   ! Axial-flow: the component along the axis
+   call CheckDiskAvg(error, RotorType_AxialFlow, 1, AxisVertical,    4.0_ReKi); if (allocated(error)) return
+   call CheckDiskAvg(error, RotorType_AxialFlow, 3, AxisHorizontal, -0.1_ReKi); if (allocated(error)) return
+   call CheckDiskAvg(error, RotorType_Other,     1, AxisVertical,    0.0_ReKi)
 end subroutine
 
-subroutine CheckDiskAvg(error, RotorType, HubOrientation, ExpectedSpeed)
+subroutine CheckDiskAvg(error, RotorType, NumBlades, HubOrientation, ExpectedSpeed)
    type(error_type), allocatable, intent(out) :: error
    integer(IntKi), intent(in) :: RotorType
+   integer,        intent(in) :: NumBlades       !< evenly spaced about the axis
    real(R8Ki),     intent(in) :: HubOrientation(3,3)
    real(ReKi),     intent(in) :: ExpectedSpeed
 
@@ -143,42 +157,47 @@ subroutine CheckDiskAvg(error, RotorType, HubOrientation, ExpectedSpeed)
    type(RotInputType)     :: u
    type(RotInflowType)    :: RotInflow
    type(RotMiscVarType)   :: m
-   real(R8Ki) :: x_hat(3), y_hat(3), z_hat(3), Azimuth(1), axis(3), r(3)
+   real(R8Ki) :: x_hat(3), y_hat(3), z_hat(3), axis(3), r(3), psi
+   real(R8Ki) :: Azimuth(NumBlades)
    real(ReKi), parameter :: Wind(3)     = [3.0_ReKi, 0.0_ReKi, 4.0_ReKi]
    real(ReKi), parameter :: Platform(3) = [0.2_ReKi, 0.1_ReKi, 0.0_ReKi]
    real(ReKi), parameter :: Tol = 1.0e-5_ReKi
-   integer :: j
+   integer :: j, k
 
    p%RotorType = RotorType
-   p%NumBlades = 1
+   p%NumBlades = NumBlades
    p%NumBlNds  = 2
    p%RotDir    = 1
    axis = HubOrientation(1,:)
 
    allocate(u%HubMotion%Position(3,1), u%HubMotion%TranslationDisp(3,1), u%HubMotion%RotationVel(3,1), u%HubMotion%Orientation(3,3,1))
-   allocate(u%BladeMotion(1), u%BladeRootMotion(1), RotInflow%Blade(1))
-   allocate(u%BladeMotion(1)%Position(3,2), u%BladeMotion(1)%TranslationDisp(3,2), u%BladeMotion(1)%TranslationVel(3,2))
-   allocate(u%BladeRootMotion(1)%Orientation(3,3,1))
-   allocate(RotInflow%Blade(1)%InflowVel(3,2), m%DisturbedInflow(3,2,1))
+   allocate(u%BladeMotion(NumBlades), u%BladeRootMotion(NumBlades), RotInflow%Blade(NumBlades))
+   allocate(m%DisturbedInflow(3,2,NumBlades))
 
    u%HubMotion%Position(:,1)          = [1.0_ReKi, 2.0_ReKi, 3.0_ReKi]
    u%HubMotion%TranslationDisp        = 0.0_R8Ki
    u%HubMotion%RotationVel(:,1)       = real(5.0_R8Ki * axis, ReKi)
    u%HubMotion%Orientation(:,:,1)     = HubOrientation
-   u%BladeRootMotion(1)%Orientation(:,:,1) = HubOrientation
-   do j=1,2
-      r = 0.5_R8Ki * HubOrientation(2,:) + (0.2_R8Ki * j - 0.3_R8Ki) * axis
-      u%BladeMotion(1)%Position(:,j)        = u%HubMotion%Position(:,1) + real(r, ReKi)
-      u%BladeMotion(1)%TranslationDisp(:,j) = 0.0_R8Ki
-      u%BladeMotion(1)%TranslationVel(:,j)  = real(cross_product(5.0_R8Ki * axis, r), ReKi) + Platform
-      RotInflow%Blade(1)%InflowVel(:,j)     = Wind
-      m%DisturbedInflow(:,j,1)              = Wind
+   do k=1,NumBlades
+      allocate(u%BladeMotion(k)%Position(3,2), u%BladeMotion(k)%TranslationDisp(3,2), u%BladeMotion(k)%TranslationVel(3,2))
+      allocate(u%BladeRootMotion(k)%Orientation(3,3,1), RotInflow%Blade(k)%InflowVel(3,2))
+      u%BladeRootMotion(k)%Orientation(:,:,1) = HubOrientation
+      psi = 2.0_R8Ki * acos(-1.0_R8Ki) * (k-1) / NumBlades
+      do j=1,2
+         r = 0.5_R8Ki * (cos(psi)*HubOrientation(2,:) + sin(psi)*HubOrientation(3,:)) + (0.2_R8Ki * j - 0.3_R8Ki) * axis
+         u%BladeMotion(k)%Position(:,j)        = u%HubMotion%Position(:,1) + real(r, ReKi)
+         u%BladeMotion(k)%TranslationDisp(:,j) = 0.0_R8Ki
+         u%BladeMotion(k)%TranslationVel(:,j)  = real(cross_product(5.0_R8Ki * axis, r), ReKi) + Platform
+         RotInflow%Blade(k)%InflowVel(:,j)     = Wind
+         m%DisturbedInflow(:,j,k)              = Wind
+      end do
    end do
 
    call DiskAvgValues(p, u, RotInflow, m, x_hat, y_hat, z_hat, Azimuth)
 
    call check(error, m%V_dot_x, ExpectedSpeed, thr=Tol); if (allocated(error)) return
-   ! the disk axes are unit vectors, perpendicular to the rotation axis and to each other
+   ! x_hat is the rotation axis; the other disk axes are unit vectors, perpendicular to it and to each other
+   call check(error, real(maxval(abs(x_hat - axis)), ReKi), 0.0_ReKi, thr=Tol); if (allocated(error)) return
    call check(error, real(TwoNorm(y_hat),        ReKi), 1.0_ReKi, thr=Tol); if (allocated(error)) return
    call check(error, real(TwoNorm(z_hat),        ReKi), 1.0_ReKi, thr=Tol); if (allocated(error)) return
    call check(error, real(dot_product(y_hat, x_hat), ReKi), 0.0_ReKi, thr=Tol); if (allocated(error)) return
